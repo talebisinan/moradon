@@ -1,0 +1,21 @@
+{
+  "name": "my-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "moradon dev",
+    "start": "NODE_ENV=production bun src/main.ts",
+    "build": "moradon build",
+    "test": "bun test",
+    "check": "tsc --noEmit",
+    "migration": "moradon migration",
+    "moradon": "moradon"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.9.0"
+  }
+}

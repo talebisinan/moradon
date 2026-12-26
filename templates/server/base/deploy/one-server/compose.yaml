@@ -1,0 +1,46 @@
+# The app on one server, with SQLite, HTTPS and a backup each day. In the project's folder:
+#   docker compose --env-file .env -f deploy/one-server/compose.yaml up --build --detach --wait
+name: my-app
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?such as example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates, which it gets by itself.
+      - certificates:/data
+    depends_on: [app]
+
+  app:
+    build: &build ../..
+    image: my-app
+    restart: unless-stopped
+    volumes: ["data:/data"]
+    # What else the app needs, such as SMTP_URL.
+    env_file: ../../.env
+    environment:
+      ORIGIN: https://${DOMAIN}
+      # So that the app knows the addresses of its visitors.
+      PROXIES: 1
+      PORT: 3000
+      DATABASE_URL: sqlite:///data/app.db
+    # As long as `stopSeconds` of `serve`, and a bit more.
+    stop_grace_period: 15s
+
+  backup:
+    build: *build
+    image: my-app
+    restart: unless-stopped
+    command: ["bun", "deploy/one-server/backup.ts", "/data/app.db", "/data/backups"]
+    healthcheck: { disable: true }
+    volumes: ["data:/data"]
+    depends_on:
+      app: { condition: service_healthy }
+
+volumes:
+  data:
+  certificates:

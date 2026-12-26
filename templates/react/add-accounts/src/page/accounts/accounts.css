@@ -1,0 +1,26 @@
+nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+nav.account {
+  align-items: center;
+  justify-content: flex-end;
+}
+
+form.tall {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-block: 1rem;
+  max-width: 22rem;
+}
+
+form.tall label {
+  display: grid;
+}
+
+[role="alert"] {
+  color: light-dark(#b3261e, #ff8a80);
+  margin: 0;
+}

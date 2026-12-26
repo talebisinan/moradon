@@ -1,0 +1,7 @@
+{$DOMAIN} {
+	encode
+	reverse_proxy app:3000 {
+		# While the app starts again after an update, requests wait a bit instead of failing.
+		lb_try_duration 15s
+	}
+}

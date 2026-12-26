@@ -1,0 +1,6 @@
+# Has deploy/one-server run the app as one executable that is compiled ahead of time. In the project's folder:
+#   docker compose --env-file .env -f deploy/one-server/compose.yaml -f deploy/compiled/compose.yaml up --build --detach --wait
+services:
+  app:
+    build: { dockerfile: deploy/compiled/Dockerfile }
+    image: my-app-compiled

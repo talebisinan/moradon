@@ -1,0 +1,12 @@
+# `docker compose up --build` runs the app as it would run on a server, with SQLite in a volume.
+services:
+  app:
+    build: .
+    ports: ["3000:3000"]
+    volumes: ["data:/data"]
+    restart: unless-stopped
+    # As long as `stopSeconds` of `serve`, and a bit more.
+    stop_grace_period: 15s
+
+volumes:
+  data:

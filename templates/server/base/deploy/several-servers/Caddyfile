@@ -1,0 +1,12 @@
+{$DOMAIN} {
+	encode
+	reverse_proxy app-1:3000 app-2:3000 {
+		lb_policy least_conn
+		# One that doesn't answer gets no requests until it does again.
+		health_uri /health
+		health_interval 2s
+		# A request that couldn't reach one of them goes to the other.
+		lb_try_duration 15s
+		fail_duration 5s
+	}
+}

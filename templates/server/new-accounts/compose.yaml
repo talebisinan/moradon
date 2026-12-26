@@ -1,0 +1,19 @@
+# `docker compose up --build` runs the app as it would run on a server, with SQLite in a volume.
+services:
+  app:
+    build: .
+    ports: ["3000:3000"]
+    volumes: ["data:/data"]
+    restart: unless-stopped
+    # As long as `stopSeconds` of `serve`, and a bit more.
+    stop_grace_period: 15s
+    # These come from .env, or from the shell.
+    environment:
+      ORIGIN: ${ORIGIN:?such as https://example.com}
+      SMTP_URL: ${SMTP_URL:?such as smtps://user:password@smtp.example.com}
+      MAIL_FROM: ${MAIL_FROM:?such as my-app <hello@example.com>}
+      # How many proxies are in front, such as 1 for Caddy.
+      PROXIES: ${PROXIES:-0}
+
+volumes:
+  data:

@@ -1,0 +1,62 @@
+{
+  "name": "moradon",
+  "version": "0.1.0",
+  "description": "A TypeScript web framework for Bun, with routing, validation, user accounts, background jobs, WebSockets and SQL migrations.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/talebisinan/moradon.git"
+  },
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./shm": "./src/shm/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "lint": "biome check src test bench examples templates",
+    "test": "bun test",
+    "bench": "bun bench/bench.ts"
+  },
+  "peerDependencies": {
+    "shm-transport": "*",
+    "nodemailer": ">=7"
+  },
+  "peerDependenciesMeta": {
+    "shm-transport": {
+      "optional": true
+    },
+    "nodemailer": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "elysia": "^1.4.34",
+    "hono": "^5.0.5",
+    "nodemailer": "^11.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "shm-transport": "file:../shm-transport/bindings/bun",
+    "typescript": "^5.9.0",
+    "valibot": "^1.6.0",
+    "zod": "^4.6.7"
+  },
+  "bin": {
+    "moradon": "./src/cli/main.ts"
+  },
+  "files": [
+    "src",
+    "templates",
+    "docs"
+  ],
+  "engines": {
+    "bun": ">=1.4.5"
+  }
+}

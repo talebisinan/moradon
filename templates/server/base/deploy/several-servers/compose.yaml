@@ -1,0 +1,54 @@
+# The app twice, with PostgreSQL and a proxy that shares out the requests. This runs on one machine, to try it:
+#   docker compose --env-file .env -f deploy/several-servers/compose.yaml up --build --detach --wait
+#
+# On real servers, each runs `app` with the same DATABASE_URL, and the proxy knows their addresses. PostgreSQL is
+# best left to someone who does backups, such as your host. The app needs nothing else: live updates, limits and
+# jobs all go through PostgreSQL.
+name: my-app
+
+x-app: &app
+  build: ../..
+  image: my-app
+  restart: unless-stopped
+  # What else the app needs, such as SMTP_URL.
+  env_file: ../../.env
+  environment:
+    ORIGIN: https://${DOMAIN:?such as example.com}
+    PROXIES: 1
+    PORT: 3000
+    DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:?use letters and numbers}@database/app
+  stop_grace_period: 15s
+  depends_on:
+    database: { condition: service_healthy }
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on: [app-1, app-2]
+
+  # For an update without a pause, do them one after the other: `up --build --detach --wait app-1`, then app-2.
+  app-1: *app
+  app-2: *app
+
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=app", "--host=127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  database:
+  certificates:

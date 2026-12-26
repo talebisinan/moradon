@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "types": ["bun"],
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "paths": {
+      "moradon": ["./src/index.ts"],
+      "moradon/client": ["./src/client.ts"],
+      "moradon/shm": ["./src/shm/index.ts"],
+      "moradon/testing": ["./src/testing/index.ts"]
+    }
+  },
+  "include": ["src", "test", "bench", "examples", "templates/server"]
+}
