@@ -21,7 +21,7 @@ interface DescribeSchema {
   readonly output: (options: { readonly target: "draft-2020-12" }) => Record<string, unknown>;
 }
 
-type Result<Output> =
+export type Result<Output> =
   { readonly value: Output; readonly issues?: undefined } | { readonly issues: readonly Issue[] };
 
 interface Issue {
@@ -70,10 +70,12 @@ export function validate(
   value: unknown,
 ): MaybePromise<unknown> {
   return then(schema["~standard"].validate(value), (result) => {
-    if (result.issues) throw new InvalidInputError(source, result.issues.map(describe));
+    if (result.issues) throw new InvalidInputError(source, describeIssues(result.issues));
     return result.value;
   });
 }
+
+export const describeIssues = (issues: readonly Issue[]): InputIssue[] => issues.map(describe);
 
 function describe({ message, path = [] }: Issue): InputIssue {
   const keys = path.map((part) => String(typeof part === "object" ? part.key : part));

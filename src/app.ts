@@ -2,26 +2,27 @@ import { Context } from "./context.ts";
 import { isDeveloping } from "./developing.ts";
 import type { DocsInfo } from "./docs/open-api.ts";
 import { docsRoutes } from "./docs/routes.ts";
-import { HttpError, InvalidInputError } from "./errors.ts";
+import { HttpError, type InputIssue, InvalidInputError } from "./errors.ts";
 import { isJson } from "./json.ts";
 import { log } from "./log.ts";
 import { type MaybePromise, then } from "./maybe-promise.ts";
-import type { Middleware, Next } from "./middleware.ts";
+import type { Middleware } from "./middleware.ts";
 import { isAllowedOrigin } from "./origin.ts";
 import { checkPath, type Join, join, type ParamsOf, type Path } from "./path.ts";
-import { EventsReply, type Reply } from "./reply.ts";
+import { EventsReply, HeaderList, JSON_TYPE, Reply } from "./reply.ts";
 import { HttpRequestSource, RequestReader, type RequestSource } from "./request.ts";
 import type { Resource } from "./resource.ts";
 import { type Match, Router } from "./router.ts";
 import {
+  describeIssues,
   type InputSource,
   type InputsOf,
   type OutputsOf,
+  type Result,
   type RouteDocs,
   type RouteOptions,
   type Schemas,
   type TypesOf,
-  validate,
 } from "./schema.ts";
 import {
   type Client,
@@ -31,6 +32,7 @@ import {
   UpgradeReply,
   upgradeWith,
 } from "./socket.ts";
+import type { Outcome } from "./time-limit.ts";
 
 /** How long a request may take by default. */
 export const DEFAULT_REQUEST_SECONDS = 30;
@@ -157,19 +159,41 @@ interface Stack extends Scoped {
   readonly layers: readonly Layer[];
 }
 
-interface Route extends Stack {
+/** A stack with what answers inside all of its layers. */
+interface Answering extends Stack {
+  readonly handler: AnyHandler;
+}
+
+/** What a path stands for once the app serves requests. */
+interface Target {
+  /** Runs all the layers and the handler. */
+  readonly answer: AnyHandler;
+  /** Where errors of the outermost layer go. */
+  readonly scopes: readonly Scope[];
+  /** What it always answers, if nothing in the app sees such a request. That needs no context. */
+  readonly refusal: Refusal | undefined;
+}
+
+interface Route extends Answering {
   readonly method: Method;
   readonly schemas: Schemas;
   readonly docs: RouteDocs | false;
   /** What its messages are like, if it opens a socket. */
   readonly socket: SocketOptions | undefined;
-  readonly handler: AnyHandler;
 }
 
 interface Routers {
-  readonly byMethod: ReadonlyMap<string, Router<Route>>;
-  /** What runs around requests without a route, by the app that they would belong to. */
-  readonly fallbacks: Router<Stack>;
+  /** The one that nearly every request needs, which spares a lookup by its method. */
+  readonly forGet: Router<Target> | undefined;
+  readonly byMethod: ReadonlyMap<string, Router<Target>>;
+  /** All paths that have a route, whatever its method. Most unknown paths need no other search. */
+  readonly known: Router<true>;
+  /** What answers requests without a route, by the app that they would belong to. */
+  readonly unknownPath: Router<Target>;
+  /** Its only match, if there is a single app and nothing in it sees such a request. That spares a search. */
+  readonly unseen: Match<Target> | undefined;
+  /** The same for paths that have a route for another method. */
+  readonly wrongMethod: Router<Target>;
 }
 
 /**
@@ -333,15 +357,35 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   "~fetchWith"({ proxies = 0, requestMs = DEFAULT_REQUEST_MS }: FetchSettings = {}): Fetch {
     return ((request: Request, server?: Bun.Server<unknown>) => {
       const source = new HttpRequestSource(request, server, proxies);
-      return then(this["~handle"](source, requestMs), (reply) => {
-        if (reply instanceof EventsReply) this.#keep(reply);
-        if (!(reply instanceof UpgradeReply)) return reply["~toSecureResponse"]();
-        // The same object, since what watches the reply finds the socket in it.
-        const data = Object.assign(reply.state, { clients: this.#clients });
-        if (server!.upgrade(request, { data, headers: reply.headers })) return undefined;
-        return new Response("this is no valid request for a WebSocket", { status: 400 });
-      });
+      const { url, start, end } = source;
+      // An address without a slash has only what `path` makes of it.
+      const { value, names, values } =
+        start < 0
+          ? this.#find(source.method, source.path, 0, source.path.length)
+          : this.#find(source.method, url, start, end);
+      if (value.refusal) return this.#refuseUnseen(value.refusal, source);
+      const c: AnyContext = new Context(new RequestReader(source, names, values));
+      const reply = answer(value, c);
+      if (!(reply instanceof Promise)) return this.#respond(reply, request, server);
+      const finish = (reply: Reply) => this.#respond(reply, request, server);
+      return c["~timeLimit"].guard(reply, requestMs, new Late(c, value.scopes, finish));
     }) as Fetch;
+  }
+
+  /** Answers a request that nothing in the app sees. */
+  #refuseUnseen(refusal: Refusal, source: RequestSource): Response {
+    const isWrongMethod = refusal === WRONG_METHOD;
+    const allow = isWrongMethod ? methodsOf(this.#routers!.byMethod, source.method, source.path) : undefined;
+    return replyOf(refusal, allow)["~toSecureResponse"]();
+  }
+
+  #respond(reply: Reply, request: Request, server: Bun.Server<unknown> | undefined): Response | undefined {
+    if (reply instanceof EventsReply) this.#keep(reply);
+    if (!(reply instanceof UpgradeReply)) return reply["~toSecureResponse"]();
+    // The same object, since what watches the reply finds the socket in it.
+    const data = Object.assign(reply.state, { clients: this.#clients });
+    if (server!.upgrade(request, { data, headers: reply.headers })) return undefined;
+    return new Response("this is no valid request for a WebSocket", { status: 400 });
   }
 
   /** Answers a request without a server, such as in a test. */
@@ -356,15 +400,25 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
 
   /** @internal `handle` with the time that the server gives requests, unless a `timeout` says otherwise. */
   "~handle"(source: RequestSource, requestMs: number): MaybePromise<Reply> {
-    this.#routers ??= this.#buildRouters();
-    const { byMethod, fallbacks } = this.#routers;
     const { method, path } = source;
-    let match = byMethod.get(method)?.find(path);
-    if (!match && method === "HEAD") match = byMethod.get("GET")?.find(path);
-    if (match) return run(match, protect(match.value.handler), source, requestMs);
+    const { value, names, values } = this.#find(method, path, 0, path.length);
+    const c: AnyContext = new Context(new RequestReader(source, names, values));
+    const reply = answer(value, c);
+    if (!(reply instanceof Promise)) return reply;
+    return c["~timeLimit"].guard(reply, requestMs, new Late(c, value.scopes, (reply) => reply));
+  }
+
+  /** Finds what answers the path that is in `text` between `start` and `end`. */
+  #find(method: string, text: string, start: number, end: number): Match<Target> {
+    this.#routers ??= this.#buildRouters();
+    const routers = this.#routers;
+    let match = (method === "GET" ? routers.forGet : routers.byMethod.get(method))?.find(text, start, end);
+    if (!match && method === "HEAD") match = routers.forGet?.find(text, start, end);
+    if (match) return match;
+    const { known, unknownPath, wrongMethod, unseen } = routers;
     // The app's own fallback matches every path.
-    const fallback = fallbacks.find(path)!;
-    return run(fallback, (c) => this.#answerUnmatched(c, fallback.value.scopes), source, requestMs);
+    if (known.find(text, start, end)) return wrongMethod.find(text, start, end)!;
+    return unseen ?? unknownPath.find(text, start, end)!;
   }
 
   /** @internal */
@@ -397,17 +451,6 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
     void events.ended.then(() => this.#clients.delete(events));
   }
 
-  #answerUnmatched(c: AnyContext, scopes: readonly Scope[]): MaybePromise<Reply> {
-    const allowed: string[] = [];
-    for (const [method, router] of this.#routers!.byMethod) if (router.find(c.req.path)) allowed.push(method);
-    if (allowed.length > 0) {
-      throw new HttpError(405, "method not allowed", { headers: { allow: allowed.join(", ") } });
-    }
-    const handler = scopes.find((scope) => scope.notFound)?.notFound;
-    if (handler) return handler(c);
-    throw new HttpError(404, "not found");
-  }
-
   #adder<M extends Method>(method: M): AddRoute<M, Vars, R, Needs> {
     const add = (path: string, ...rest: [AnyHandler] | [RouteOptions, AnyHandler]) => {
       const [options, handler] = rest.length === 1 ? [{}, rest[0]] : rest;
@@ -431,7 +474,7 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
       schemas,
       docs,
       socket,
-      handler: checkInputs(schemas, handler),
+      handler,
       layers: [...this.#layers],
       scopes: [this.#scope],
     });
@@ -467,24 +510,39 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
 
   #buildRouters(): Routers {
     this.#frozen = "it already serves requests";
-    const byMethod = new Map<string, Router<Route>>();
+    const byMethod = new Map<string, Router<Target>>();
+    const known = new Router<true>();
     for (const route of this.#routes) {
       let router = byMethod.get(route.method);
       if (!router) {
         router = new Router();
         byMethod.set(route.method, router);
       }
-      router.add(route.path, route);
+      const throws = needsErrors(route.scopes);
+      const checked = checkInputs(route.schemas, route.handler, throws);
+      // A HEAD request may come to a route for GET, but both are safe.
+      const handler = SAFE_METHODS.has(route.method) ? checked : protect(checked, throws);
+      router.add(route.path, targetOf({ ...route, handler }));
+      known.add(route.path, true, true);
     }
-    const fallbacks = new Router<Stack>();
+    const unknownPath = new Router<Target>();
+    const wrongMethod = new Router<Target>();
     const paths = new Set<string>();
     for (const route of this.#fallbacks()) {
       // Of several apps at one prefix, the outermost or first answers.
       if (paths.has(route.path)) continue;
       paths.add(route.path);
-      fallbacks.add(route.path, route);
+      const { layers, scopes } = route;
+      const isUnseen = layers.length === 0 && !needsErrors(scopes);
+      const hasHandler = scopes.some((scope) => scope.notFound);
+      const unknown = { ...route, handler: answerUnknownPath(scopes) };
+      unknownPath.add(route.path, targetOf(unknown, isUnseen && !hasHandler ? NOT_FOUND : undefined));
+      const wrong = { ...route, handler: answerWrongMethod(byMethod, scopes) };
+      wrongMethod.add(route.path, targetOf(wrong, isUnseen ? WRONG_METHOD : undefined));
     }
-    return { byMethod, fallbacks };
+    const own = unknownPath.find("/")!;
+    const unseen = paths.size === 1 && own.value.refusal ? own : undefined;
+    return { forGet: byMethod.get("GET"), byMethod, known, unknownPath, unseen, wrongMethod };
   }
 
   #checkOpen(): void {
@@ -492,19 +550,105 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   }
 }
 
+/** Why the app itself refuses a request. */
+interface Refusal {
+  readonly status: number;
+  readonly message: string;
+  /** The body, which is made only once. */
+  readonly body: string;
+}
+
+const refusal = (status: number, message: string): Refusal => ({
+  status,
+  message,
+  body: JSON.stringify({ error: message }),
+});
+
+const NOT_FOUND = refusal(404, "not found");
+const WRONG_METHOD = refusal(405, "method not allowed");
+const WRONG_TYPE = refusal(415, "the body has to be application/json");
+const WRONG_SITE = refusal(403, "this site may not send that request");
+
+/** Making an error takes longer than the rest of the request, so there is one only if an `onError` may see it. */
+const needsErrors = (scopes: readonly Scope[]) => scopes.some((scope) => scope.onError);
+
+/** `allow` is for the header of that name, which says what methods there are. */
+function refuse(c: AnyContext, refusal: Refusal, throws: boolean, allow?: string): Reply {
+  const { status, message, body } = refusal;
+  if (throws) throw new HttpError(status, message, { headers: allow === undefined ? undefined : { allow } });
+  const headers = c["~headers"];
+  if (!headers) return replyOf(refusal, allow);
+  const reply = new Reply(status, body, JSON_TYPE, headers);
+  if (allow !== undefined) reply.headers.set("allow", allow);
+  return reply;
+}
+
+/** Middleware may change the reply, so each request gets its own. */
+function replyOf({ status, body }: Refusal, allow?: string): Reply {
+  // The public type of `Reply` doesn't say that it takes such a list.
+  const headers = allow === undefined ? undefined : new HeaderList([["allow", allow]]);
+  return new Reply(status, body, JSON_TYPE, headers as unknown as Headers | undefined);
+}
+
+function refuseInput(
+  c: AnyContext,
+  source: InputSource,
+  issues: readonly InputIssue[],
+  throws: boolean,
+): Reply {
+  if (throws) throw new InvalidInputError(source, issues);
+  return c.json({ error: `invalid ${source}`, issues }, 400);
+}
+
+function addHeaders(reply: Reply, headers: Readonly<Record<string, string>> | undefined): Reply {
+  if (headers) for (const [name, value] of Object.entries(headers)) reply.headers.set(name, value);
+  return reply;
+}
+
+/** Makes a handler for requests whose path has no route. */
+function answerUnknownPath(scopes: readonly Scope[]): AnyHandler {
+  const throws = needsErrors(scopes);
+  return scopes.find((scope) => scope.notFound)?.notFound ?? ((c) => refuse(c, NOT_FOUND, throws));
+}
+
+/** Makes a handler for requests whose path only has routes for other methods. */
+function answerWrongMethod(byMethod: Routers["byMethod"], scopes: readonly Scope[]): AnyHandler {
+  const throws = needsErrors(scopes);
+  return (c) => refuse(c, WRONG_METHOD, throws, methodsOf(byMethod, c.req.method, c.req.path));
+}
+
+/** The methods that have a route for the path, as the header `allow` lists them. The one asked for has none. */
+function methodsOf(byMethod: Routers["byMethod"], asked: string, path: string): string {
+  let methods = "";
+  for (const [method, router] of byMethod) {
+    if (method !== asked && router.has(path)) methods += methods ? `, ${method}` : method;
+  }
+  return methods;
+}
+
 /** Makes a handler that checks the inputs first. */
-function checkInputs(schemas: Schemas, handler: AnyHandler): AnyHandler {
+function checkInputs(schemas: Schemas, handler: AnyHandler, throws: boolean): AnyHandler {
   const sources = (Object.keys(schemas) as InputSource[]).filter((source) => schemas[source]);
   // The body comes last, since it may still be on its way.
   sources.sort((a, b) => Number(a === "json") - Number(b === "json"));
   return sources.reduceRight<AnyHandler>((next, source) => {
     const schema = schemas[source]!;
+    const goOn = (c: AnyContext, result: Result<unknown>) => {
+      if (result.issues) return refuseInput(c, source, describeIssues(result.issues), throws);
+      c.req["~setValid"](source, result.value);
+      return next(c);
+    };
+    const check = (c: AnyContext, value: unknown) => {
+      const result = schema["~standard"].validate(value);
+      return result instanceof Promise ? result.then((result) => goOn(c, result)) : goOn(c, result);
+    };
     return (c) => {
-      const checked = then(readInput(source, c), (value) => validate(source, schema, value));
-      return then(checked, (value) => {
-        c.req["~setValid"](source, value);
-        return next(c);
-      });
+      // Another site's form can send JSON to this one without asking the browser, but not with this type.
+      if (source === "json" && !isJson(c.req.header("content-type"))) {
+        return refuse(c, WRONG_TYPE, throws);
+      }
+      const value = readInput(source, c);
+      return value instanceof Promise ? value.then((value) => check(c, value)) : check(c, value);
     };
   }, handler);
 }
@@ -515,63 +659,89 @@ function readInput(source: InputSource, c: AnyContext): MaybePromise<unknown> {
       return c.req.params();
     case "query":
       return c.req.queries();
-    case "json": {
-      // Another site's form can send JSON to this one without asking the browser, but not with this type.
-      if (!isJson(c.req.header("content-type"))) {
-        throw new HttpError(415, "the body has to be application/json");
-      }
+    case "json":
       return c.req["~json"]();
-    }
   }
 }
 
-/** Runs the middleware from the outermost to the innermost, and then the handler. */
-function run(
-  match: Match<Stack>,
-  handler: AnyHandler,
-  source: RequestSource,
-  maxMs: number,
-): MaybePromise<Reply> {
-  const { layers } = match.value;
-  const c: AnyContext = new Context(new RequestReader(source, match.names, match.values));
-  const step = (index: number): MaybePromise<Reply> => {
-    const layer = layers[index];
-    const { scopes } = layer ?? match.value;
-    try {
-      const reply = layer ? runMiddleware(layer.middleware, c, () => step(index + 1)) : handler(c);
-      return reply instanceof Promise ? reply.catch((error) => answerError(error, c, scopes)) : reply;
-    } catch (error) {
-      return answerError(error, c, scopes);
-    }
-  };
-  const reply = step(0);
-  if (!(reply instanceof Promise)) return reply;
-  return c["~timeLimit"].guard(reply, maxMs, () => {
-    log.warn("a request took too long", { method: source.method, path: source.path });
-    return answerByDefault(new HttpError(503, "the request took too long"), c);
-  });
+/** Prepares once what every request for a path would have to find out again. */
+function targetOf(stack: Answering, refusal?: Refusal): Target {
+  const [outermost] = stack.layers;
+  if (!outermost) return { answer: stack.handler, scopes: stack.scopes, refusal };
+  return { answer: (c) => runLayer(0, stack, c), scopes: outermost.scopes, refusal };
+}
+
+/** Runs what a path stands for. Errors become replies, unless the promise of a reply fails. */
+function answer({ answer, scopes }: Target, c: AnyContext): MaybePromise<Reply> {
+  try {
+    return answer(c);
+  } catch (error) {
+    return answerError(error, c, scopes);
+  }
+}
+
+/** What becomes of a request whose reply isn't there at once. */
+class Late<T> implements Outcome<Reply, T> {
+  constructor(
+    readonly c: AnyContext,
+    readonly scopes: readonly Scope[],
+    readonly finish: (reply: Reply) => T,
+  ) {}
+
+  onError(error: unknown): MaybePromise<Reply> {
+    return answerError(error, this.c, this.scopes);
+  }
+
+  onExpired(): Reply {
+    const { method, path } = this.c.req;
+    log.warn("a request took too long", { method, path });
+    return this.c.json({ error: "the request took too long" }, 503);
+  }
+}
+
+/** Runs the middleware from this layer to the innermost, and then the handler. */
+function runLayer(index: number, stack: Answering, c: AnyContext): MaybePromise<Reply> {
+  const layer = stack.layers[index];
+  return layer ? runMiddleware(layer.middleware, index, stack, c) : stack.handler(c);
+}
+
+/** Runs what is inside a middleware, for which errors are replies. */
+function runInner(index: number, stack: Answering, c: AnyContext): MaybePromise<Reply> {
+  const { scopes } = stack.layers[index] ?? stack;
+  try {
+    const reply = runLayer(index, stack, c);
+    return reply instanceof Promise ? reply.catch((error) => answerError(error, c, scopes)) : reply;
+  } catch (error) {
+    return answerError(error, c, scopes);
+  }
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Refuses requests of other sites that would change something. `cors` may have allowed them before this. */
-function protect(handler: AnyHandler): AnyHandler {
+function protect(handler: AnyHandler, throws: boolean): AnyHandler {
   return (c) => {
-    if (!SAFE_METHODS.has(c.req.method) && !c.req["~isFromAllowedSite"] && !isAllowedOrigin(c.req)) {
-      throw new HttpError(403, "this site may not send that request");
+    if (!c.req["~isFromAllowedSite"] && !isAllowedOrigin(c.req)) {
+      return refuse(c, WRONG_SITE, throws);
     }
     return handler(c);
   };
 }
 
-function runMiddleware(middleware: AnyMiddleware, c: AnyContext, runNext: Next): MaybePromise<Reply> {
+function runMiddleware(
+  middleware: AnyMiddleware,
+  index: number,
+  stack: Answering,
+  c: AnyContext,
+): MaybePromise<Reply> {
   let inner: MaybePromise<Reply> | undefined;
-  const next = () => {
+  const reply = middleware(c, () => {
     if (inner) throw new Error("middleware called next() twice");
-    inner = runNext();
+    inner = runInner(index + 1, stack, c);
     return inner;
-  };
-  return then(middleware(c, next), (reply) => {
+  });
+  if (reply && reply === inner) return reply as MaybePromise<Reply>;
+  return then(reply, (reply) => {
     const answer = reply ?? inner;
     if (!answer) throw new Error("middleware has to return a reply or call next()");
     return answer;
@@ -614,7 +784,5 @@ function answerByDefault(error: unknown, c: AnyContext): Reply {
     return c.json({ error: "internal server error", ...detail }, 500);
   }
   const issues = error instanceof InvalidInputError ? { issues: error.issues } : {};
-  const reply = c.json({ error: error.message, ...issues }, error.status);
-  for (const [name, value] of Object.entries(error.headers)) reply.headers.set(name, value);
-  return reply;
+  return addHeaders(c.json({ error: error.message, ...issues }, error.status), error.headers);
 }

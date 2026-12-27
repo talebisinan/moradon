@@ -13,7 +13,7 @@ export class Deadline {
   next: Deadline = this;
 
   constructor(
-    readonly at: number,
+    public at: number,
     readonly expire: () => void,
   ) {}
 }
@@ -28,15 +28,14 @@ class Deadlines {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #timerAt = Number.POSITIVE_INFINITY;
 
-  add(at: number, expire: () => void): Deadline {
-    const deadline = new Deadline(at, expire);
+  /** Adds a deadline that is in no list yet, or no longer in one. */
+  add(deadline: Deadline): void {
     const last = this.#ends.previous;
     deadline.previous = last;
     deadline.next = this.#ends;
     last.next = deadline;
     this.#ends.previous = deadline;
-    if (at < this.#timerAt) this.#schedule(at);
-    return deadline;
+    if (deadline.at < this.#timerAt) this.#schedule(deadline.at);
   }
 
   /** Takes a deadline out, which does nothing if it already is. */
@@ -80,10 +79,11 @@ export const deadlines = new Deadlines();
 export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout?: () => void): Promise<T> {
   if (timeoutMs === 0) return promise;
   return new Promise((resolve, reject) => {
-    const deadline = deadlines.add(performance.now() + timeoutMs, () => {
+    const deadline = new Deadline(performance.now() + timeoutMs, () => {
       reject(new CallTimeoutError(timeoutMs));
       onTimeout?.();
     });
+    deadlines.add(deadline);
     promise.then(
       (value) => {
         deadlines.remove(deadline);

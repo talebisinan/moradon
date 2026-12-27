@@ -30,7 +30,14 @@ export interface RequestSource {
 export type Query = Record<string, string | string[]>;
 
 /** Finds the path in the address of a request. That has no host if the client didn't name one, as HTTP/1.0 allows. */
-const pathStart = (url: string) => (url.startsWith("/") ? 0 : url.indexOf("/", url.indexOf("://") + 3));
+function pathStart(url: string): number {
+  // Nearly every address starts with `http://` or `https://`, which a look at a few characters tells.
+  if (url.charCodeAt(0) === 104 && url.charCodeAt(3) === 112 && url.charCodeAt(6) === 47) {
+    if (url.charCodeAt(4) === 58 && url.charCodeAt(5) === 47) return url.indexOf("/", 7);
+    if (url.charCodeAt(5) === 58 && url.charCodeAt(7) === 47) return url.indexOf("/", 8);
+  }
+  return url.startsWith("/") ? 0 : url.indexOf("/", url.indexOf("://") + 3);
+}
 
 /** The path of a request, without the query, which may have secrets such as the token of a link in an email. */
 export const pathOf = ({ url }: Request) => url.slice(pathStart(url)).replace(/[?#].*$/s, "");
@@ -43,8 +50,10 @@ export class RequestReader<Param extends string = string, Inputs = {}> {
   readonly #source: RequestSource;
   readonly #names: readonly string[];
   readonly #values: readonly string[];
-  readonly #valid: Partial<Record<InputSource, unknown>> = {};
+  /** Only there once a schema has checked something. */
+  #valid: Partial<Record<InputSource, unknown>> | undefined;
   #query: Query | undefined;
+  #params: URLSearchParams | undefined;
   #cookies: Bun.CookieMap | undefined;
   #body: MaybePromise<string | Uint8Array> | undefined;
 
@@ -93,16 +102,28 @@ export class RequestReader<Param extends string = string, Inputs = {}> {
   }
 
   params(): Record<Param, string> {
-    return Object.fromEntries(this.#names.map((name, i) => [name, decode(this.#values[i]!)])) as Record<
-      Param,
-      string
-    >;
+    const names = this.#names;
+    const params: Record<string, string> = {};
+    for (let i = 0; i < names.length; i++) setOwn(params, names[i]!, decode(this.#values[i]!));
+    return params as Record<Param, string>;
   }
 
   /** The first value of this key. */
   query(key: string): string | undefined {
-    const value = this.queries()[key];
-    return typeof value === "object" ? value[0] : value;
+    // Parsing all of the query takes much longer. A key that every object has is answered by the object.
+    // So is a key that isn't a string, which only plain JavaScript can pass.
+    if (this.#query || typeof key !== "string" || key in Object.prototype) {
+      const value = this.queries()[key];
+      return typeof value === "object" ? value[0] : value;
+    }
+    const source = this.#source;
+    const found =
+      source instanceof HttpRequestSource ? source.firstValue(key) : firstValue(source.search, key);
+    if (found !== null) return found;
+    // `URLSearchParams` would mend a broken character in the key, and so find what the object doesn't have.
+    if (!key.isWellFormed()) return this.queries()[key] as string | undefined;
+    this.#params ??= new URLSearchParams(source.search);
+    return this.#params.get(key) ?? undefined;
   }
 
   queries(): Query {
@@ -112,7 +133,7 @@ export class RequestReader<Param extends string = string, Inputs = {}> {
 
   /** What the route's schema made of an input. */
   valid<K extends keyof Inputs & InputSource>(source: K): Inputs[K] {
-    return this.#valid[source] as Inputs[K];
+    return this.#valid?.[source] as Inputs[K];
   }
 
   async bytes(): Promise<Uint8Array> {
@@ -171,6 +192,7 @@ export class RequestReader<Param extends string = string, Inputs = {}> {
 
   /** @internal */
   "~setValid"(source: InputSource, value: unknown): void {
+    this.#valid ??= {};
     this.#valid[source] = value;
   }
 
@@ -189,17 +211,61 @@ function decode(value: string): string {
   }
 }
 
-function parseQuery(search: string): Query {
-  if (!search) return {};
-  const query = new Map<string, string | string[]>();
-  for (const [key, value] of new URLSearchParams(search)) {
-    const previous = query.get(key);
-    if (previous === undefined) query.set(key, value);
-    else if (typeof previous === "string") query.set(key, [previous, value]);
-    else previous.push(value);
+/** What a query has if it can't be read as it is: encoded characters, or a `?` that `URLSearchParams` drops. */
+const NEEDS_PARSER = /^\?|[%+]|[^\0-\x7f]/;
+
+/**
+ * The first value of a key in the query that is in `text` between `start` and `end`, or null if only a parser can
+ * tell. What comes after the value doesn't matter.
+ */
+function firstValue(text: string, key: string, start = 0, end = text.length): string | undefined | null {
+  if (start < end && text.charCodeAt(start) === 63) return null;
+  const { length } = key;
+  while (start < end) {
+    let equals = -1;
+    let i = start;
+    for (; i < end; i++) {
+      const code = text.charCodeAt(i);
+      if (code === 38) break;
+      if (code === 61) {
+        if (equals < 0) equals = i;
+      } else if (code === 37 || code === 43 || code > 127) return null;
+    }
+    // An empty part is no key, not even the empty one.
+    if (i > start && (equals < 0 ? i : equals) - start === length && text.startsWith(key, start)) {
+      return equals < 0 ? "" : text.slice(equals + 1, i);
+    }
+    start = i + 1;
   }
-  // This also makes a property of a key such as `__proto__`.
-  return Object.fromEntries(query);
+  return undefined;
+}
+
+/** The keys and values of a query that needs no parser. */
+function plainEntries(search: string): [string, string][] {
+  const entries: [string, string][] = [];
+  for (const part of search.split("&")) {
+    if (!part) continue;
+    const equals = part.indexOf("=");
+    entries.push(equals < 0 ? [part, ""] : [part.slice(0, equals), part.slice(equals + 1)]);
+  }
+  return entries;
+}
+
+/** Like assigning, which would not make a property of `__proto__`. */
+function setOwn<T>(object: Record<string, T>, key: string, value: T): void {
+  if (key !== "__proto__") object[key] = value;
+  else Object.defineProperty(object, key, { value, writable: true, enumerable: true, configurable: true });
+}
+
+function parseQuery(search: string): Query {
+  const query: Query = {};
+  if (!search) return query;
+  for (const [key, value] of NEEDS_PARSER.test(search) ? new URLSearchParams(search) : plainEntries(search)) {
+    const previous = Object.hasOwn(query, key) ? query[key] : undefined;
+    if (Array.isArray(previous)) previous.push(value);
+    else setOwn(query, key, previous === undefined ? value : [previous, value]);
+  }
+  return query;
 }
 
 /** How much longer than a request may take Bun keeps its connection, and the most that Bun allows. */
@@ -217,8 +283,10 @@ function warnOfProxy(): void {
 
 /** A request that arrived by HTTP. */
 export class HttpRequestSource implements RequestSource {
-  readonly path: string;
-  readonly search: string;
+  /** The address, and where the path in it starts and ends, so that finding a route needs no copy of the path. */
+  readonly url: string;
+  readonly start: number;
+  readonly end: number;
   readonly #request: Request;
   readonly #server: Bun.Server<unknown> | undefined;
   readonly #proxies: number;
@@ -233,9 +301,28 @@ export class HttpRequestSource implements RequestSource {
     const mark = url.indexOf("?", start);
     const hash = url.indexOf("#", start);
     const end = hash < 0 ? url.length : hash;
-    const hasQuery = mark >= 0 && mark < end;
-    this.path = url.slice(start, hasQuery ? mark : end);
-    this.search = hasQuery ? url.slice(mark + 1, end) : "";
+    this.url = url;
+    this.start = start;
+    this.end = mark >= 0 && mark < end ? mark : end;
+  }
+
+  get path(): string {
+    return this.url.slice(this.start, this.end);
+  }
+
+  get search(): string {
+    const { url, end } = this;
+    if (url.charCodeAt(end) !== 63) return "";
+    const hash = url.indexOf("#", end);
+    return url.slice(end + 1, hash < 0 ? url.length : hash);
+  }
+
+  /** @see firstValue */
+  firstValue(key: string): string | undefined | null {
+    const { url, end } = this;
+    if (url.charCodeAt(end) !== 63) return undefined;
+    const hash = url.indexOf("#", end);
+    return firstValue(url, key, end + 1, hash < 0 ? url.length : hash);
   }
 
   get method(): string {

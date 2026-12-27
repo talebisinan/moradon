@@ -183,6 +183,66 @@ describe("replies", () => {
     await app.request("/?mark=1");
     expect((await app.request("/")).headers.has("x-mark")).toBe(false);
   });
+
+  test("with an invalid type fail in the handler, also after a header was set", async () => {
+    const errors: unknown[] = [];
+    const app = new App()
+      .onError((error, c) => {
+        errors.push(error);
+        return c.text("handled", 418);
+      })
+      .get("/:name", (c) => {
+        c.header("x-a", "1");
+        if (c.req.query("own")) c.header("content-type", "text/own");
+        return c.body(new Uint8Array(), 200, `text/${c.req.param("name")}`);
+      });
+    for (const name of ["a%0Ab", "%E2%82%AC"]) {
+      const response = await app.request(`/${name}`);
+      expect(response.status).toBe(418);
+      expect(response.headers.get("x-a")).toBe("1");
+      // A type that isn't used may be anything.
+      expect((await app.request(`/${name}?own=1`)).headers.get("content-type")).toBe("text/own");
+    }
+    expect(errors).toHaveLength(2);
+  });
+
+  test("keep many headers, however often and in whatever case they are set", async () => {
+    const app = new App().get("/", (c) => {
+      for (let i = 0; i < 10; i++) c.header(`X-H-${i}`, "first");
+      const early = c.text("early");
+      for (let i = 0; i < 10; i++) c.header(`x-h-${i}`, `${i}`);
+      c.header("content-type", "text/own");
+      const late = c.text("late");
+      late.headers.set("x-early", early.headers.get("x-h-9")!);
+      return late;
+    });
+    const { headers } = await app.request("/");
+    for (let i = 0; i < 10; i++) expect(headers.get(`x-h-${i}`)).toBe(`${i}`);
+    expect(headers.get("x-early")).toBe("first");
+    expect(headers.get("content-type")).toBe("text/own");
+  });
+
+  test("to a checked body come as a promise from a direct call", async () => {
+    const app = new App().post("/", { json: z.number() }, (c) => c.json(c.req.valid("json")));
+    const response = app.fetch(new Request("http://localhost/", json(1)));
+    expect(response).toBeInstanceOf(Promise);
+    expect(await (await response).json()).toBe(1);
+  });
+
+  test("read a query key that isn't a string as the parsed query does", async () => {
+    const app = new App().get("/", (c) =>
+      c.json([c.req.query(undefined as never) ?? null, c.req.query(1 as never) ?? null]),
+    );
+    for (const [path, values] of [
+      ["/", [null, null]],
+      ["/?1=a", [null, "a"]],
+      ["/?x=1", [null, null]],
+    ] as const) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(values);
+    }
+  });
 });
 
 describe("App", () => {
