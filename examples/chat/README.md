@@ -30,6 +30,6 @@ The login takes only a name, to keep the example short. For passwords and emails
 
 ## Read more
 
-- [Sockets and live updates](../../docs/live-updates.md)
-- [Sessions](../../docs/accounts.md#cookies-and-sessions)
-- [Files and pages](../../docs/pages.md)
+- [WebSockets and live updates](../../docs/websockets.md)
+- [Sessions](../../docs/sessions.md)
+- [Static files and frontend](../../docs/static-files.md)

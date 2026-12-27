@@ -27,4 +27,4 @@ bun examples/notes/client.ts
 ## Read more
 
 - [Shared memory](../../docs/shared-memory.md)
-- [Typed client](../../docs/client.md)
+- [Typed client](../../docs/typed-client.md)

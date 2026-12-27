@@ -7,7 +7,7 @@ const TYPESCRIPT: readonly Rule[] = [
   ["number", /\b\d[\d_]*(?:\.\d+)?\b/y],
   [
     "keyword",
-    /\b(?:as|async|await|break|case|catch|class|const|continue|default|delete|else|export|extends|false|finally|for|from|function|if|implements|import|in|instanceof|interface|let|new|null|of|private|readonly|return|static|super|switch|this|throw|true|try|type|typeof|undefined|using|void|while)\b/y,
+    /(?<![.\w])(?:as|async|await|break|case|catch|class|const|continue|default|delete|else|export|extends|false|finally|for|from|function|if|implements|import|in|instanceof|interface|let|new|null|of|private|readonly|return|static|super|switch|this|throw|true|try|type|typeof|undefined|using|void|while)\b/y,
   ],
   ["name", /\b[A-Z]\w*/y],
   ["word", /[\w$]+/y],

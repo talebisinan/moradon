@@ -1,35 +1,16 @@
 # Moradon documentation
 
-New here? Begin with these two:
+These guides are also [a website with search](https://talebisinan.github.io/moradon/).
 
-1. [Getting started](getting-started.md): a first app with a test
-2. [Structuring an app](structure.md): how to split it up as it grows
+**New here?** Start with [Getting started](getting-started.md).
 
-## Guides
-
-Each starts with a small example that you can run, followed by the details.
-
-| Guide | What it covers |
+| Topic | Guides |
 | --- | --- |
-| [Routes and middleware](routes.md) | Routes, checked inputs, middleware and API documentation |
-| [Database](database.md) | SQLite and PostgreSQL, transactions and migrations |
-| [Sessions, accounts and email](accounts.md) | Cookies, sign-up, login and sending email |
-| [Background jobs](jobs.md) | Work that runs later or on a schedule |
-| [Sockets and live updates](live-updates.md) | WebSockets, server-sent events and channels |
-| [Files and pages](pages.md) | Static files, and pages bundled by Bun |
-| [Typed client](client.md) | Calling an app over HTTP, shared memory or directly |
-| [Shared memory](shared-memory.md) | A faster connection between services on one machine |
-| [Tests](tests.md) | Testing an app without a server |
-| [Settings and logs](settings-and-logs.md) | Typed environment variables, and what is logged |
-| [Protection and time limits](protection.md) | What is on by default, and how to change it |
-| [Clustering](processes.md) | Worker processes, how they share state, crashes, reloads and several machines |
-| [Heavy work in threads](threads.md) | Resizing images and the like, without holding up other requests |
-| [Deploying](deploying.md) | Docker, Caddy, or a single executable |
-
-## Background
-
-- [Design decisions](design.md): how Moradon is built, and why
-- [Speed](speed.md): benchmarks, and how they were made
-- [Limits](limits.md): what it can't do
+| Start | [Getting started](getting-started.md), [Project structure](project-structure.md), [CLI](cli.md) |
+| Basics | [Routing](routing.md), [Request and response](request-response.md), [Validation](validation.md), [Middleware](middleware.md), [Error handling](error-handling.md), [API documentation](openapi.md), [Typed client](typed-client.md), [Static files and frontend](static-files.md), [Testing](testing.md) |
+| Data and users | [Database](database.md), [Accounts](accounts.md), [Sessions](sessions.md), [Email](email.md) |
+| Background and live | [Background jobs](jobs.md), [WebSockets and live updates](websockets.md), [Threads](threads.md) |
+| Production | [Configuration and logging](configuration.md), [Security](security.md), [Clustering](clustering.md), [Deploying](deploying.md), [Shared memory](shared-memory.md) |
+| Reference | [API reference](api.md), [Performance](speed.md), [Limitations](limits.md), [Design decisions](design.md) |
 
 The [examples](../examples) are complete apps to read and run.

@@ -47,6 +47,6 @@ A form where people enter addresses would let them send requests from inside you
 
 ## Read more
 
-- [Sockets and live updates](../../docs/live-updates.md)
+- [WebSockets and live updates](../../docs/websockets.md)
 - [Jobs](../../docs/jobs.md)
-- [Files and pages](../../docs/pages.md)
+- [Static files and frontend](../../docs/static-files.md)

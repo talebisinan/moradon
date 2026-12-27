@@ -42,6 +42,6 @@ The repositories don't get the transaction passed to them. Every statement that 
 
 ## Read more
 
-- [Structuring an app](../../docs/structure.md)
+- [Project structure](../../docs/project-structure.md)
 - [Database](../../docs/database.md)
-- [Tests](../../docs/tests.md)
+- [Testing](../../docs/testing.md)

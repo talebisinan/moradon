@@ -53,7 +53,7 @@ The [test](bookings.test.ts) sends ten requests at once. One gets the room, and 
 
 In [`create-app.ts`](create-app.ts), `accounts.required` stands before the bookings, so all of their routes need a login. They get the user from `c.get("user")`.
 
-Whether someone may cancel a booking is a rule, so it is in [`bookings.ts`](bookings.ts) and not in the route. It throws `NotYours`, and `onError` in [`routes.ts`](routes.ts) makes a 403 of it.
+Whether someone may cancel a booking is a rule, so it is in [`bookings.ts`](bookings.ts) and not in the route. It throws `NotYours`, and `.onError(NotYours, 403)` in [`routes.ts`](routes.ts) says what that is over HTTP.
 
 ### The reminder
 
@@ -64,5 +64,5 @@ The job isn't removed when somebody cancels. It looks for the booking when it ru
 ## Read more
 
 - [Accounts](../../docs/accounts.md)
-- [Transactions](../../docs/database.md#statements-transactions-and-migrations)
+- [Transactions](../../docs/database.md#transactions)
 - [Jobs](../../docs/jobs.md)

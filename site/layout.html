@@ -14,9 +14,14 @@
     <a class="skip" href="#content">Skip to the content</a>
     <header>
       <a class="brand" href="index.html">Moradon</a>
+      <nav class="top" aria-label="Main">
+        <a href="getting-started.html">Docs</a>
+        <a href="api.html">API</a>
+        <a href="examples.html">Examples</a>
+      </nav>
       <button type="button" class="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
       <search class="search">
-        <input id="search" type="search" placeholder="Search" aria-label="Search the documentation" autocomplete="off" />
+        <input id="search" type="search" placeholder="Search docs" aria-label="Search the documentation" autocomplete="off" />
         <ul id="results" hidden></ul>
       </search>
       <a class="github" href="{{repository}}">GitHub</a>
@@ -24,9 +29,14 @@
     <div class="columns">
       <nav id="navigation" aria-label="Documentation">{{navigation}}</nav>
       <main id="content">
+        {{group}}
         {{body}}
-        <footer>{{next}}<a href="{{source}}">View this page on GitHub</a></footer>
+        <footer>
+          <div class="turn">{{previous}}{{next}}</div>
+          <p><a href="{{source}}">View this page on GitHub</a></p>
+        </footer>
       </main>
+      {{contents}}
     </div>
   </body>
 </html>

@@ -1,14 +1,25 @@
-# Limits
+# Limitations
 
-- **A message over shared memory holds up to 1 MiB**, unless you raise the `capacity` of `serveShm`. Streams and files are sent there as a whole.
-- **Whoever can open the socket's file can call every route.** Middleware runs there as it does for HTTP, but nothing tells it which connection a request used.
-- `shm-transport` only runs on Linux, and its native part has to be built with Rust.
-- **Without `PostgresBus` and `SqlRateLimits`, channels and limits are shared by the processes of one `serve`**, and not with other machines or containers.
-- If the main process is killed by `SIGKILL` while a process hangs, that process stays and keeps the port until it is killed too. Its folder in `/tmp` stays as well.
-- With `cacheSeconds`, a request right after a logout may still get through in another process. See [Remembering logins](accounts.md#remembering-logins).
-- If two requests update the same session at once, the later one counts.
-- Several processes haven't been tried on anything but Linux.
-- Sockets and events only work over HTTP.
-- `files` doesn't answer requests for a part of a file, which Safari needs to play videos.
-- Behind a proxy that changes `Host`, old browsers that don't send `Sec-Fetch-Site` are taken for another site.
-- The documentation shows only those replies that `docs` names, since types don't exist at run time.
+What Moradon doesn't do, and what to know before you choose it.
+
+## Status
+
+- Version 0.1.0. The API can still change between versions.
+- It isn't on npm yet. [Install it from GitHub](getting-started.md#1-install).
+- It only runs on Bun, not on Node.js or Deno.
+- Clustering has only been tested on Linux.
+
+## Not included
+
+- An ORM. You write SQL, or [share a connection with an ORM](database.md#use-an-existing-connection).
+- Logging in with Google and similar services, and two-factor authentication.
+- Range requests for [static files](static-files.md). Safari needs them to play videos, so serve videos from somewhere else.
+
+## Things that may surprise you
+
+- **Several machines need PostgreSQL.** Without `PostgresBus` and `SqlRateLimits`, channels and rate limits only cover [one machine](clustering.md#several-machines).
+- **With `cacheSeconds`, a logout can take a moment.** A request sent right after it can still succeed in another process. It's off by default. See [Accounts](accounts.md#save-a-query-per-request).
+- **Two requests that change the same session at once** overwrite each other. The later one wins.
+- **Old browsers behind a proxy** that changes the `Host` header can be refused as another site. Have the proxy pass on the original `Host`.
+- **If the main process gets `SIGKILL` while a worker hangs**, that worker stays and keeps the port. Kill it by hand.
+- **Shared memory** needs Linux, and messages can have up to 1 MiB. Anyone who can open its file can call [every route](shared-memory.md#set-it-up).

@@ -1,0 +1,72 @@
+<section class="hero">
+  <div>
+    <h1>A backend framework for Bun</h1>
+    <p class="lead">Moradon is a TypeScript web framework with validation, a typed client, SQL, user accounts, background jobs and WebSockets built in.</p>
+    <p class="actions"><a class="button" href="getting-started.html">Get started</a> <a class="button quiet" href="examples.html">See examples</a></p>
+    {{install}}
+    <p class="status">Version 0.1.0. The API can still change, and it isn't on npm yet.</p>
+  </div>
+  {{routes}}
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Types from server to client</h2>
+    <p>Declare a schema, and the handler gets checked, typed input. The client reads all routes from the type of your app, so a wrong path or field is an error in your editor. Nothing is generated.</p>
+    <p><a href="validation.html">Validation</a> <a href="typed-client.html">Typed client</a></p>
+  </div>
+  {{client}}
+</section>
+
+<section class="feature">
+  <div>
+    <h2>SQL without an ORM</h2>
+    <p>Write plain SQL for SQLite or PostgreSQL. Values are always sent separately, so they can't cause SQL injection. Migrations run when the app starts.</p>
+    <p><a href="database.html">Database</a></p>
+  </div>
+  {{database}}
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Sign-up and login included</h2>
+    <p>Accounts adds the routes, emails and tables for sign-up, login, password reset and logging out other devices. It limits password guessing and hashes passwords with Argon2id.</p>
+    <p><a href="accounts.html">Accounts</a> <a href="sessions.html">Sessions</a></p>
+  </div>
+  {{accounts}}
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Background jobs in your database</h2>
+    <p>Run work after the response, on a schedule, or both. Jobs are saved in the database you already have, so they survive a restart and you don't need Redis.</p>
+    <p><a href="jobs.html">Background jobs</a></p>
+  </div>
+  {{jobs}}
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Live updates across processes</h2>
+    <p>A channel sends a message to every client in a room, whichever process they are connected to. It works for WebSockets and server-sent events.</p>
+    <p><a href="websockets.html">WebSockets</a> <a href="clustering.html">Clustering</a></p>
+  </div>
+  {{live}}
+</section>
+
+<section class="more">
+  <h2>Also included</h2>
+  <dl>
+    <div><dt><a href="openapi.html">API documentation</a></dt><dd>An OpenAPI document and a page to try your routes</dd></div>
+    <div><dt><a href="static-files.html">Frontend</a></dt><dd>React and TypeScript pages without a build step</dd></div>
+    <div><dt><a href="security.html">Security</a></dt><dd>CSRF protection and timeouts are on by default</dd></div>
+    <div><dt><a href="testing.html">Testing</a></dt><dd>Call your app in tests without starting a server</dd></div>
+    <div><dt><a href="clustering.html">Clustering</a></dt><dd>One process per CPU core, restarted after a crash</dd></div>
+    <div><dt><a href="deploying.html">Deploying</a></dt><dd>Docker files, or one executable that needs no Bun</dd></div>
+  </dl>
+</section>
+
+<section class="more">
+  <h2>Performance</h2>
+  <p>Moradon adds 1 to 3 µs to a request. One process answers about 86,000 requests per second that read a row from SQLite. <a href="speed.html">See all measurements</a> and how they were made.</p>
+</section>

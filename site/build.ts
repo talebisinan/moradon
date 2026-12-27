@@ -1,5 +1,5 @@
 /**
- * Makes the website from README.md, docs/ and examples/: `bun site/build.ts [OUT_FOLDER]`. A link that leads
+ * Makes the website from docs/, examples/ and the front page in this folder: `bun site/build.ts [OUT_FOLDER]`. A link that leads
  * nowhere is an error, so the site can't be published with one.
  */
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -11,14 +11,47 @@ const OUT = Bun.argv[2] ?? join(import.meta.dir, "dist");
 const REPOSITORY = "https://github.com/talebisinan/moradon";
 
 const DOCS: readonly (readonly [group: string, names: readonly string[]])[] = [
-  ["Start", ["getting-started", "structure"]],
+  ["Start", ["getting-started", "project-structure", "cli"]],
   [
-    "Guides",
-    ["routes", "database", "accounts", "jobs", "live-updates", "pages", "client", "tests", "protection"],
+    "Basics",
+    [
+      "routing",
+      "request-response",
+      "validation",
+      "middleware",
+      "error-handling",
+      "openapi",
+      "typed-client",
+      "static-files",
+      "testing",
+    ],
   ],
-  ["In production", ["settings-and-logs", "processes", "threads", "deploying", "shared-memory"]],
-  ["Background", ["design", "speed", "limits"]],
+  ["Data and users", ["database", "accounts", "sessions", "email"]],
+  ["Background and live", ["jobs", "websockets", "threads"]],
+  ["Production", ["configuration", "security", "clustering", "deploying", "shared-memory"]],
+  ["Reference", ["api", "speed", "limits", "design"]],
 ];
+/** Pages that have moved, for the links to them elsewhere. */
+const MOVED: Readonly<Record<string, string>> = {
+  structure: "project-structure",
+  routes: "routing",
+  "live-updates": "websockets",
+  pages: "static-files",
+  client: "typed-client",
+  tests: "testing",
+  protection: "security",
+  "settings-and-logs": "configuration",
+  processes: "clustering",
+};
+/** The code on the front page, by the name of its file in `front/`, and what the page calls that. */
+const FRONT_CODE: Readonly<Record<string, string>> = {
+  routes: "app.ts",
+  client: "client.ts",
+  database: "orders.ts",
+  accounts: "app.ts",
+  jobs: "app.ts",
+  live: "app.ts",
+};
 const EXAMPLES = ["hello", "notes", "shop", "links", "bookings", "monitor", "chat"];
 
 interface Page {
@@ -31,7 +64,7 @@ interface Page {
 }
 
 const pages: readonly Page[] = [
-  { source: "README.md", out: "index.html", group: "" },
+  { source: "site/front.html", out: "index.html", group: "" },
   ...DOCS.flatMap(([group, names]) =>
     names.map((name) => ({ source: `docs/${name}.md`, out: `${name}.html`, group })),
   ),
@@ -84,7 +117,7 @@ function resolveLink(page: Page, href: string): string {
     if (to) wanted.push({ from: page.source, out, anchor: to });
     return `${out}${to && `#${to}`}`;
   };
-  if (target === "docs/README.md") return link("index.html", "all-guides");
+  if (target === "docs/README.md" || target === "README.md") return link("getting-started.html");
   const other = pages.find(
     ({ source, folder }) =>
       source === target || folder === target || (target === "examples" && source === "examples/README.md"),
@@ -98,19 +131,27 @@ function resolveLink(page: Page, href: string): string {
   return `${REPOSITORY}/blob/main/${target}${anchor && `#${anchor}`}`;
 }
 
-const codeBlock = (code: string, language: string) =>
-  `<div class="code"><pre tabindex="0"><code>${highlight(code.trimEnd(), language)}</code></pre></div>`;
+/** Code, under the name of its file if there is one. */
+const codeBlock = (code: string, language: string, name?: string) =>
+  `<div class="code">${name ? `<p class="file">${toHtml(name)}</p>` : ""}<pre tabindex="0"><code>${highlight(code.trimEnd(), language)}</code></pre></div>`;
+
+/** Takes a comment such as `// app.ts` off the first line, since the name stands above the code. */
+function namedBlock(code: string, language: string): string {
+  const [comment, name] =
+    /^(?:\/\/|--|<!--) ([\w./-]+\.(?:tsx?|sql|html))(?:: .*)?(?: -->)?\n/.exec(code) ?? [];
+  return comment ? codeBlock(code.slice(comment.length), language, name) : codeBlock(code, language);
+}
 
 function render(page: Page, markdown: string): string {
   return Bun.markdown
     .html(markdown, { headings: { ids: true } })
     .replace(/<pre><code(?: class="language-(\w+)")?>([\s\S]*?)<\/code><\/pre>/g, (_, language = "", code) =>
-      codeBlock(fromHtml(code), language),
+      namedBlock(fromHtml(code), language),
     )
     .replace(/<table>[\s\S]*?<\/table>/g, (table) => `<div class="table" tabindex="0">${table}</div>`)
     .replace(/<a href="([^"]*)"/g, (_, href) => `<a href="${toHtml(resolveLink(page, fromHtml(href)))}"`)
     .replace(
-      /<h([23]) id="([^"]+)">([\s\S]*?)<\/h\1>/g,
+      /<h([234]) id="([^"]+)">([\s\S]*?)<\/h\1>/g,
       (_, level, id, text) => `<h${level} id="${id}"><a class="anchor" href="#${id}">${text}</a></h${level}>`,
     );
 }
@@ -129,6 +170,29 @@ async function filesSection(folder: string): Promise<string> {
     <ul class="files">${list}</ul>${parts.join("")}`;
 }
 
+const SUMMARY =
+  "A TypeScript web framework for Bun with validation, a typed client, SQL, user accounts, background jobs and WebSockets.";
+
+/** The front page, with its code put in. That is in files of its own so that its types are checked. */
+async function front(): Promise<string> {
+  const codes: Record<string, string> = {
+    install: codeBlock("bun add git+https://github.com/talebisinan/moradon.git zod", "sh"),
+  };
+  for (const [name, title] of Object.entries(FRONT_CODE)) {
+    const code = (await read(`site/front/${name}.ts`)).replace("./routes.ts", "./app.ts");
+    codes[name] = codeBlock(code, "ts", title);
+  }
+  return fill(await read("site/front.html"), codes);
+}
+
+/** Puts values in the places that are marked like `{{title}}`. */
+function fill(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(
+    /\{\{(\w+)\}\}/g,
+    (_, name) => values[name] ?? String(problems.push(`no value for ${name}`)),
+  );
+}
+
 interface Built extends Page {
   readonly title: string;
   readonly summary: string;
@@ -137,6 +201,8 @@ interface Built extends Page {
 
 const built: Built[] = await Promise.all(
   pages.map(async (page) => {
+    if (page.out === "index.html")
+      return { ...page, title: "Moradon", summary: SUMMARY, body: await front() };
     const markdown = await read(page.source);
     const html = render(page, markdown);
     const title = plain(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? page.source);
@@ -145,7 +211,7 @@ const built: Built[] = await Promise.all(
   }),
 );
 
-const groups = ["Start", "Examples", ...DOCS.map(([group]) => group).filter((group) => group !== "Start")];
+const groups = [...DOCS.map(([group]) => group), "Examples"];
 const inGroup = (group: string) => built.filter((page) => page.group === group);
 
 const navigation = (current: Built) =>
@@ -159,39 +225,16 @@ const navigation = (current: Built) =>
     })
     .join("");
 
-/** Leaves out a heading and what follows it, up to the next one. */
-function withoutSection(html: string, id: string): string {
-  const start = html.indexOf(`<h2 id="${id}">`);
-  if (start < 0) {
-    problems.push(`README.md has no #${id}, which the front page leaves out`);
-    return html;
-  }
-  const end = html.indexOf("<h2 ", start + 1);
-  return html.slice(0, start) + (end < 0 ? "" : html.slice(end));
-}
-
-/** The front page: what Moradon is with the first example beside it, then the rest of the README, then all guides. */
-function front({ body }: Built): string {
-  const tagline = /<\/h1>\s*<p>([\s\S]*?)<\/p>\s*<p>([\s\S]*?)<\/p>/.exec(body)!;
-  const code = /<h2 id="example">[\s\S]*?<\/h2>\s*(<div class="code">[\s\S]*?<\/div>)/.exec(body)!;
-  // The menu and the end of the page have what these say.
-  const rest = ["learn-more", "contributing", "license"].reduce(
-    withoutSection,
-    body.slice(tagline.index + tagline[0].length).replace(code[0], () => ""),
-  );
-  const guides = groups
-    .map((group) => {
-      const items = inGroup(group)
-        .filter(({ out }) => out !== "examples.html")
-        .map(({ out, title }) => `<li><a href="${out}">${toHtml(title)}</a></li>`);
-      return `<section><h3>${group}</h3><ul>${items.join("")}</ul></section>`;
-    })
-    .join("");
-  return `<div class="hero"><div><h1>Moradon</h1><p class="lead">${tagline[1]}</p><p>${tagline[2]}</p>
-    <p class="actions"><a class="button" href="getting-started.html">Get started</a> <a class="button quiet" href="examples.html">See the examples</a></p></div>${code[1]}</div>
-    ${rest}
-    <h2 id="all-guides"><a class="anchor" href="#all-guides">All guides</a></h2><div class="guides">${guides}</div>
-    <p>Moradon is free to use under the <a href="${REPOSITORY}/blob/main/LICENSE">MIT license</a>. To change it, see <a href="${REPOSITORY}/blob/main/CONTRIBUTING.md">Working on Moradon</a>.</p>`;
+/** What is on a page, for a menu beside it. Short pages have none. */
+function contents({ body, folder }: Built): string {
+  const headings = [...body.matchAll(/<h([23]) id="([^"]+)">([\s\S]*?)<\/h\1>/g)]
+    // The files of an example have a list of their own.
+    .filter(([, level]) => level === "2" || !folder)
+    .map(
+      ([, level, id, text]) => `<li class="level-${level}"><a href="#${id}">${toHtml(plain(text!))}</a></li>`,
+    );
+  if (headings.length < 3) return "";
+  return `<aside aria-labelledby="contents"><h2 id="contents">On this page</h2><ul>${headings.join("")}</ul></aside>`;
 }
 
 const layout = await Bun.file(join(import.meta.dir, "layout.html")).text();
@@ -199,20 +242,25 @@ const layout = await Bun.file(join(import.meta.dir, "layout.html")).text();
 function pageOf(page: Built, index: number): string {
   const isFront = page.out === "index.html";
   const next = built[index + 1];
+  const previous = index > 1 ? built[index - 1] : undefined;
+  const turn = (kind: string, label: string, to: Built | undefined) =>
+    to && !isFront
+      ? `<a class="${kind}" href="${to.out}"><small>${label}</small>${toHtml(to.title)}</a>`
+      : "";
   const values: Record<string, string> = {
     title: isFront ? "Moradon: a TypeScript web framework for Bun" : `${toHtml(page.title)} · Moradon`,
     description: toHtml(page.summary.slice(0, 200)),
     navigation: navigation(page),
-    body: isFront ? front(page) : page.body,
+    body: page.body,
+    contents: isFront ? "" : contents(page),
+    group: page.group ? `<p class="group">${page.group}</p>` : "",
     kind: isFront ? "front" : "guide",
     repository: REPOSITORY,
     source: `${REPOSITORY}/blob/main/${page.source}`,
-    next: next && !isFront ? `<a class="next" href="${next.out}">Next: ${toHtml(next.title)}</a>` : "",
+    previous: turn("previous", "Previous", previous),
+    next: turn("next", "Next", next),
   };
-  return layout.replace(
-    /\{\{(\w+)\}\}/g,
-    (_, name) => values[name] ?? String(problems.push(`no value for ${name}`)),
-  );
+  return fill(layout, values);
 }
 
 const outputs = built.map((page, index) => ({ page, html: pageOf(page, index) }));
@@ -236,15 +284,29 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-/** For the search: each page and each of its headings. */
-const entries = built.flatMap(({ out, title, body }) => [
-  { page: title, title, href: out },
-  ...[...body.matchAll(/<h[23] id="([^"]+)">([\s\S]*?)<\/h[23]>/g)].map(([, id, text]) => ({
-    page: title,
-    title: plain(text!),
-    href: `${out}#${id}`,
-  })),
-]);
+/** For the search: each page, and each of its headings with the text below it. */
+const entries = built
+  .filter(({ out }) => out !== "index.html")
+  .flatMap(({ out, title, body }) =>
+    body.split(/(?=<h[234] id=")/).map((part) => {
+      const [heading = "", id, name] = /^<h[234] id="([^"]+)">([\s\S]*?)<\/h[234]>/.exec(part) ?? [];
+      const text = plain(
+        part
+          .slice(heading.length)
+          .replace(/<h1[\s\S]*?<\/h1>/, "")
+          .replace(/<\/(?:p|li|td|th|pre)>/g, " "),
+      );
+      return {
+        page: title,
+        title: name ? plain(name) : title,
+        href: id ? `${out}#${id}` : out,
+        text: text.replace(/\s+/g, " ").trim(),
+      };
+    }),
+  );
+
+const movedPage = (to: string) =>
+  `<!doctype html><meta charset="utf-8"><title>This page has moved</title><link rel="canonical" href="${to}"><meta http-equiv="refresh" content="0; url=${to}"><a href="${to}">This page has moved</a>`;
 
 rmSync(OUT, { recursive: true, force: true });
 await Promise.all([
@@ -252,6 +314,7 @@ await Promise.all([
   ...["style.css", "script.js"].map((name) =>
     Bun.write(join(OUT, name), Bun.file(join(import.meta.dir, name))),
   ),
+  ...Object.entries(MOVED).map(([from, to]) => Bun.write(join(OUT, `${from}.html`), movedPage(`${to}.html`))),
   Bun.write(join(OUT, "search.json"), JSON.stringify(entries)),
 ]);
 console.log(`${outputs.length} pages in ${OUT}`);

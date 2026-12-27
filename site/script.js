@@ -30,6 +30,22 @@ document.addEventListener("click", async ({ target }) => {
 const current = navigation.querySelector("[aria-current]");
 if (current) navigation.scrollTop = current.offsetTop - navigation.clientHeight / 2;
 
+/** Marks where the reader is in the list of what is on the page. */
+const links = [...document.querySelectorAll("aside a")];
+const headings = links.map((link) => document.getElementById(link.hash.slice(1)));
+const mark = () => {
+  const isAtEnd = innerHeight + scrollY >= document.body.scrollHeight - 2;
+  const above = headings.findLastIndex((heading) => heading.getBoundingClientRect().top < 120);
+  const at = isAtEnd ? headings.length - 1 : above;
+  links.forEach((link, i) => {
+    link.classList.toggle("here", i === at);
+  });
+};
+if (links.length > 0) {
+  addEventListener("scroll", mark, { passive: true });
+  mark();
+}
+
 const MOST_RESULTS = 12;
 const input = document.querySelector("#search");
 const results = document.querySelector("#results");
@@ -41,15 +57,19 @@ const load = () => {
   return entries;
 };
 
-function lineOf({ href, title, page }) {
+function addLine(link, text) {
+  const line = document.createElement("small");
+  line.textContent = text;
+  link.append(line);
+}
+
+function lineOf({ href, title, page, text }, words) {
   const link = document.createElement("a");
   link.href = href;
   link.textContent = title;
-  if (page !== title) {
-    const place = document.createElement("small");
-    place.textContent = page;
-    link.append(place);
-  }
+  if (page !== title) addLine(link, page);
+  const at = text.toLowerCase().indexOf(words[0]);
+  if (at >= 0) addLine(link, `${at > 30 ? "…" : ""}${text.slice(Math.max(0, at - 30), at + 70)}…`);
   const line = document.createElement("li");
   line.append(link);
   return line;
@@ -61,16 +81,28 @@ async function search() {
     results.hidden = true;
     return;
   }
-  const found = (await load()).filter(({ title, page }) => {
-    const text = `${title} ${page}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-  // Those that have the words in the heading itself come first.
-  const isDirect = ({ title }) => words.every((word) => title.toLowerCase().includes(word));
-  found.sort((a, b) => isDirect(b) - isDirect(a));
+  const has = (text) => words.every((word) => text.toLowerCase().includes(word));
+  /** The title of a page counts most, then a heading, then the text. */
+  const rank = ({ title, page, text }) =>
+    has(title)
+      ? title === page
+        ? 4
+        : 3
+      : has(`${title} ${page}`)
+        ? 2
+        : has(`${title} ${page} ${text}`)
+          ? 1
+          : 0;
+  const found = (await load())
+    .map((entry) => ({ entry, rank: rank(entry) }))
+    .filter(({ rank }) => rank > 0)
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ entry }) => entry);
   const nothing = document.createElement("p");
-  nothing.textContent = "No heading has these words.";
-  results.replaceChildren(...(found.length > 0 ? found.slice(0, MOST_RESULTS).map(lineOf) : [nothing]));
+  nothing.textContent = "Nothing found.";
+  results.replaceChildren(
+    ...(found.length > 0 ? found.slice(0, MOST_RESULTS).map((entry) => lineOf(entry, words)) : [nothing]),
+  );
   results.hidden = false;
 }
 

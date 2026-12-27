@@ -1,12 +1,18 @@
 # Moradon
 
-A TypeScript web framework for [Bun](https://bun.com).
+A TypeScript web framework for [Bun](https://bun.com), with the parts that most backends need: validation, a typed client, SQL, user accounts, background jobs and WebSockets. It has no required dependencies.
 
-Moradon handles routing and input validation, and includes what most backends need next: user accounts, background jobs, WebSockets, email and SQL migrations. It has no required dependencies.
+**[Documentation](https://talebisinan.github.io/moradon/)** · [Getting started](docs/getting-started.md) · [Examples](examples) · [API reference](docs/api.md)
 
 > **Status:** version 0.1.0. The API can still change, and Moradon isn't on npm yet.
 
-## Example
+## Quick start
+
+You need Bun 1.4.5 or newer.
+
+```sh
+bun add git+https://github.com/talebisinan/moradon.git zod
+```
 
 ```ts
 // app.ts
@@ -17,28 +23,25 @@ const NewUser = z.object({ name: z.string().min(1) });
 
 export default new App()
   .get("/users/:id", (c) => c.json({ id: c.req.param("id") }))
-  .post("/users", { json: NewUser }, (c) => {
-    const { name } = c.req.valid("json"); // a string
-    return c.json({ name }, 201);
-  });
+  .post("/users", { json: NewUser }, (c, { json }) => c.json({ name: json.name }, 201));
 ```
-
-## Serve it
 
 ```ts
 // main.ts
 import { serve } from "moradon";
+import app from "./app.ts";
 
-await serve(new URL("./app.ts", import.meta.url), { port: 3000 });
+await serve(app, { port: 3000 });
 ```
 
-Run it with `bun main.ts`. Invalid input gets a 400 response that says what is wrong.
+```sh
+bun main.ts
+curl http://localhost:3000/users/42   # {"id":"42"}
+```
 
-`serve` with a file URL starts one worker process per CPU core. To run everything in a single process, pass the app itself: `serve(app)`.
+Invalid input gets a `400` response that says what is wrong.
 
-## Call it
-
-The client is typed from the same routes, without code generation:
+Call the API with a client that knows its types, without code generation:
 
 ```ts
 // client.ts
@@ -49,26 +52,9 @@ const api = client<typeof app>(http("http://localhost:3000"));
 const response = await api.post("/users", { json: { name: "Ada" } });
 ```
 
-## Features
-
-| Feature | Details |
-| --- | --- |
-| [Routing](docs/routes.md) | Path parameters, middleware, and validation with Zod, Valibot or ArkType |
-| [Typed client](docs/client.md) | Knows every route, input and response of your app |
-| [SQL](docs/database.md) | Plain SQL queries for SQLite and PostgreSQL, with transactions and migrations. There is no ORM |
-| [User accounts](docs/accounts.md) | Sign-up, login, password reset and sessions |
-| [Background jobs](docs/jobs.md) | Retries and cron schedules, stored in your SQL database |
-| [Live updates](docs/live-updates.md) | WebSockets and server-sent events |
-| [Email](docs/accounts.md#email) | Sending over SMTP |
-| [Pages and files](docs/pages.md) | React and TypeScript bundled by Bun, and [compressed](docs/pages.md#compression) |
-| [API documentation](docs/routes.md#api-documentation) | An OpenAPI document and a page to try your routes |
-| [Security](docs/protection.md) | CSRF protection and request timeouts by default, and rate limiting |
-| [Clustering](docs/processes.md) | One worker process per CPU core, with [messaging between workers](docs/processes.md#how-workers-share-state) built in |
-| [Threads](docs/threads.md) | Heavy work runs beside the requests, not in their way |
-
 ## Create a project
 
-You need Bun 1.4.5 or newer. Only [building one executable](docs/deploying.md#one-executable) needs 1.5.
+This creates a project with a database, tests, API documentation and Docker files:
 
 ```sh
 git clone https://github.com/talebisinan/moradon.git
@@ -79,28 +65,32 @@ bun run dev
 
 Add `--accounts` for sign-up and login, or `--page react` for a React frontend.
 
-## Add it to an existing project
+## Features
 
-```sh
-bun add git+https://github.com/talebisinan/moradon.git
-```
+| Feature | Details |
+| --- | --- |
+| [Routing](docs/routing.md) | Path parameters, [middleware](docs/middleware.md) and [error handling](docs/error-handling.md) |
+| [Validation](docs/validation.md) | With Zod, Valibot, ArkType or any Standard Schema library |
+| [Typed client](docs/typed-client.md) | Knows every route, input and response of your app |
+| [Database](docs/database.md) | Plain SQL for SQLite and PostgreSQL, with transactions and migrations |
+| [Accounts](docs/accounts.md) | Sign-up, login and password reset, and [sessions](docs/sessions.md) |
+| [Background jobs](docs/jobs.md) | Retries and schedules, stored in your database |
+| [WebSockets](docs/websockets.md) | Also server-sent events, and channels to reach many clients |
+| [API documentation](docs/openapi.md) | An OpenAPI document and a page to try your routes |
+| [Frontend](docs/static-files.md) | Static files, and React pages without a build step |
+| [Security](docs/security.md) | CSRF protection and timeouts by default, and rate limiting |
+| [Clustering](docs/clustering.md) | One process per CPU core, with restarts after a crash |
+| [Threads](docs/threads.md) | Heavy computation without blocking other requests |
 
-Two features need another package: email needs `nodemailer`, and shared memory needs [`shm-transport`](https://github.com/talebisinan/shm-transport).
+Two features need another package: [email](docs/email.md) needs `nodemailer`, and [shared memory](docs/shared-memory.md) needs [`shm-transport`](https://github.com/talebisinan/shm-transport).
 
-## Learn more
+## Performance
 
-- [Getting started](docs/getting-started.md): build and test a first app
-- [Structuring an app](docs/structure.md): split up an app that has outgrown one file
-- [Examples](examples): seven complete apps, from a single file to an uptime monitor with live updates
-- [All documentation](docs/README.md), also [as a website](https://talebisinan.github.io/moradon/)
+Moradon adds 1 to 3 µs to a request. One process answers about 86,000 requests per second that read a row from SQLite.
 
-## Speed
+Services on the same Linux machine can also call each other through [shared memory](docs/shared-memory.md). With one request at a time, that is 15 to 18 times faster than HTTP.
 
-- **Moradon's own work takes 1 to 3 µs** for a small request. Over HTTP, the whole request takes about 30 µs.
-- **One process answers** about 86,000 requests per second that read a row from SQLite.
-- **Services on the same Linux machine** can also call each other through [shared memory](docs/shared-memory.md). With one request at a time, that is 15 to 18 times faster than HTTP.
-
-[Speed](docs/speed.md) has all measurements and how they were made.
+[Performance](docs/speed.md) has all measurements and how they were made.
 
 ## Contributing
 

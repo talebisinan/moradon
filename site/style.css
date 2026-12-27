@@ -55,7 +55,7 @@ header {
   align-items: center;
   gap: 1.5rem;
   height: 3.75rem;
-  padding-inline: max(1rem, calc((100vw - 80rem) / 2));
+  padding-inline: max(1rem, calc((100vw - 86rem) / 2));
   background: var(--ground);
   border-bottom: 1px solid var(--line);
 }
@@ -75,6 +75,17 @@ header {
 }
 .menu {
   display: none;
+}
+.top {
+  display: flex;
+  gap: 1.25rem;
+}
+.top a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.top a:hover {
+  text-decoration: underline;
 }
 button {
   font: inherit;
@@ -136,13 +147,13 @@ button {
 
 .columns {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  gap: 4rem;
-  max-width: 82rem;
+  grid-template-columns: 14rem minmax(0, 1fr) 13rem;
+  gap: 3.5rem;
+  max-width: 88rem;
   margin: auto;
   padding-inline: 1rem;
 }
-nav {
+#navigation {
   position: sticky;
   top: 3.75rem;
   align-self: start;
@@ -152,19 +163,22 @@ nav {
   padding: 2rem 0 2rem 0.6rem;
   font-size: 0.95rem;
 }
-nav h2 {
+#navigation h2 {
   margin: 1.6rem 0 0.3rem;
   font-size: 0.95rem;
 }
-nav h2:first-child {
+#navigation h2:first-child {
   margin-top: 0;
 }
-nav ul {
+#navigation ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-nav a {
+#navigation li {
+  margin: 0;
+}
+#navigation a {
   display: block;
   padding: 0.25rem 0.6rem;
   margin-left: -0.6rem;
@@ -172,10 +186,10 @@ nav a {
   color: var(--soft);
   text-decoration: none;
 }
-nav a:hover {
+#navigation a:hover {
   color: var(--ink);
 }
-nav a[aria-current] {
+#navigation a[aria-current] {
   color: var(--ink);
   background: var(--panel);
   font-weight: 600;
@@ -184,12 +198,22 @@ nav a[aria-current] {
 main {
   padding-block: 2.5rem 5rem;
 }
-.guide main > :not(.code, .table) {
-  max-width: 46rem;
+.guide main {
+  max-width: 52rem;
 }
-.guide main > .code,
-.guide main > .table {
-  max-width: 56rem;
+.front .columns {
+  grid-template-columns: minmax(0, 1fr);
+}
+.front #navigation {
+  display: none;
+}
+.group {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+  color: var(--soft);
+}
+.guide h1 + p {
+  font-size: 1.1rem;
 }
 h1 {
   margin: 0 0 1.2rem;
@@ -266,6 +290,10 @@ pre code {
   background: var(--ground);
   opacity: 0;
 }
+.code:has(.file) .copy {
+  top: 0.25rem;
+  font-size: 0.75rem;
+}
 .code:hover .copy,
 .copy:focus-visible {
   opacity: 1;
@@ -319,29 +347,80 @@ td:first-child {
   padding-block: 0.2rem;
 }
 
-.hero {
+.code .file {
+  max-width: none;
+  margin: 0;
+  padding: 0.45rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font: 0.8rem / 1.5 var(--mono);
+}
+
+.hero,
+.feature {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 3rem;
+  gap: 1.5rem 3.5rem;
   align-items: center;
-  padding-block: 1.5rem 2.5rem;
-  border-bottom: 1px solid var(--line);
+}
+.hero {
+  padding-block: 2rem 4rem;
 }
 .hero h1 {
-  font-size: 3.25rem;
+  font-size: 3rem;
+  text-wrap: balance;
 }
 .hero .lead {
-  font-size: 1.35rem;
-  line-height: 1.4;
+  font-size: 1.2rem;
+  line-height: 1.5;
 }
-.hero pre {
-  font-size: 0.8rem;
+.hero .code,
+.feature .code {
+  margin: 0;
+}
+.hero .actions {
+  margin-block: 1.6rem;
+}
+.hero .status {
+  margin: 0.9rem 0 0;
+  font-size: 0.9rem;
+  color: var(--soft);
+}
+.front pre {
+  font-size: 0.875rem;
+}
+.feature,
+.more {
+  padding-block: 3rem;
+  border-top: 1px solid var(--line);
+}
+.feature h2,
+.more h2 {
+  margin-top: 0;
+}
+.feature > div:first-child p {
+  max-width: 34rem;
+}
+.feature > div:first-child a + a {
+  margin-left: 1rem;
+}
+.more dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 1.5rem 2.5rem;
+  margin: 0;
+}
+.more dt {
+  font-weight: 600;
+}
+.more dd {
+  margin: 0;
+  color: var(--soft);
 }
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  margin-top: 1.6rem;
 }
 .button {
   padding: 0.65rem 1.1rem;
@@ -357,37 +436,89 @@ td:first-child {
   border-color: var(--line);
   color: var(--ink);
 }
-.guides {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  gap: 1rem 2rem;
+
+aside {
+  position: sticky;
+  top: 3.75rem;
+  align-self: start;
+  max-height: calc(100vh - 3.75rem);
+  overflow: auto;
+  padding-block: 2.5rem;
+  font-size: 0.875rem;
 }
-.guides h3 {
-  margin-top: 0.5rem;
+aside h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
 }
-.guides ul {
+aside ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
+aside li {
+  margin: 0;
+}
+aside a {
+  display: block;
+  padding: 0.2rem 0;
+  color: var(--soft);
+  text-decoration: none;
+}
+aside a:hover,
+aside a.here {
+  color: var(--accent);
+}
+aside .level-3 a {
+  padding-left: 0.9rem;
+}
 
 footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 2rem;
-  justify-content: space-between;
   margin-top: 4rem;
-  padding-top: 1.2rem;
-  border-top: 1px solid var(--line);
+  font-size: 0.95rem;
+}
+.turn {
+  display: flex;
+  gap: 1rem;
+}
+.turn:empty {
+  display: none;
+}
+.turn a {
+  flex: 1;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.turn a:hover {
+  border-color: var(--accent);
+}
+.turn small {
+  display: block;
+  font-weight: 400;
+  color: var(--soft);
 }
 .next {
-  font-weight: 600;
+  text-align: right;
+}
+
+@media (max-width: 78rem) {
+  .columns {
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+  aside {
+    display: none;
+  }
 }
 
 @media (max-width: 60rem) {
-  .hero {
+  .hero,
+  .feature {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
+  }
+  .hero {
+    padding-top: 0;
   }
 }
 @media (max-width: 48rem) {
@@ -400,30 +531,34 @@ footer {
     height: 2.5rem;
     padding-inline: 0.8rem;
   }
-  .github {
+  .github,
+  .top {
     display: none;
   }
   .columns {
     display: block;
   }
-  nav {
+  #navigation {
     display: none;
     position: static;
     max-height: none;
     padding-bottom: 0;
     border-bottom: 1px solid var(--line);
   }
-  nav a {
+  #navigation a {
     padding-block: 0.6rem;
   }
-  nav.open {
+  #navigation.open {
     display: block;
   }
   h1 {
     font-size: 2rem;
   }
   .hero h1 {
-    font-size: 2.6rem;
+    font-size: 2.25rem;
+  }
+  .front #navigation.open {
+    display: block;
   }
   pre {
     font-size: 0.9rem;

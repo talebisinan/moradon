@@ -10,10 +10,8 @@ const NewOrder = z.object({
 
 export const orderRoutes = (orders: Orders) =>
   new App()
-    .onError((error, c) => {
-      if (error instanceof UnknownProduct) return c.json({ error: error.message }, 404);
-      if (error instanceof OutOfStock) return c.json({ error: error.message }, 409);
-    })
-    .post("/", { json: NewOrder, docs: { summary: "Place an order" } }, async (c) =>
-      c.json(await orders.place(c.req.valid("json")), 201),
+    .onError(UnknownProduct, 404)
+    .onError(OutOfStock, 409)
+    .post("/", { json: NewOrder, docs: { summary: "Place an order" } }, async (c, { json }) =>
+      c.json(await orders.place(json), 201),
     );

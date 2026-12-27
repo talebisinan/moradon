@@ -1,11 +1,9 @@
 # Background jobs
 
-## Example: a welcome message, sent later
-
-The request adds a job and is answered at once. The message is sent in the background. To run it, [install Moradon and Zod](getting-started.md#install) in a folder and add these files:
+A job is work that runs outside of a request, such as sending an email or making an invoice. Jobs are saved in your [database](database.md), so they survive a restart and you need no separate queue such as Redis.
 
 ```ts
-// app.ts
+// create-app.ts
 import { App, type Database, Jobs } from "moradon";
 import { z } from "zod";
 
@@ -13,66 +11,155 @@ const SignUp = z.object({ name: z.string().min(1) });
 
 export function createApp(database: Database, send: (text: string) => void) {
   const jobs = new Jobs({ database });
-  const welcome = jobs.define("welcome", ({ name }: { name: string }) => send(`welcome, ${name}`));
+
+  const welcome = jobs.define("welcome", async (input: { name: string }) => {
+    send(`Welcome, ${input.name}!`);
+  });
+
   const app = new App()
-    .with(database)
     .with(jobs)
-    .post("/sign-up", { json: SignUp }, async (c) => {
-      await welcome.add(c.req.valid("json"));
+    .post("/sign-up", { json: SignUp }, async (c, { json }) => {
+      await welcome.add({ name: json.name });
       return c.body(null, 202);
     });
+
   return { app, jobs };
 }
 ```
+
+1. `jobs.define(name, handler)` describes a kind of job. The handler gets the input, and as a second argument `{ id, attempt, signal }`, which the sections below explain.
+2. `.add(input)` saves one. The request returns without waiting for it to run.
+3. `.with(jobs)` makes the processes that serve the app also run its jobs.
+
+## Schedules
+
+Run something repeatedly with `every`:
+
+```ts
+jobs.every("daily-report", { cron: "0 7 * * *", timeZone: "Europe/Berlin" }, () => reports.send());
+jobs.every("refresh-prices", { minutes: 5 }, () => prices.refresh());
+```
+
+- Only one process does each run, even if the app has several.
+- If the app was down at the scheduled time, the job runs once after the next start.
+- If the previous run hasn't finished, the next one is skipped.
+
+`timeZone` is `UTC` unless you set it.
+
+## Delay a job or avoid duplicates
+
+```ts
+await reminder.add(input, { delaySeconds: 3600 });  // run in an hour
+await sync.add(input, { key: `user-${userId}` });   // skip if one with this key is waiting or running
+```
+
+## Add a job in a transaction
+
+A job added inside a transaction is only saved if the transaction is. So there is never an order without its invoice, or an invoice without its order:
+
+```ts
+await database.transaction(async () => {
+  await orders.add(order);
+  await makeInvoice.add({ orderId: order.id });
+});
+```
+
+## Retries
+
+If a job throws, it is retried after 10 seconds, and then after three times as long each time. It is tried 8 times in all, which takes about 3 hours. After that it is logged as an error and kept for 30 days:
+
+```ts
+const failed = await jobs.failed(); // list them
+await jobs.retry(failed[0].id);     // start one again
+```
+
+If retrying can't help, throw `GiveUpError` to stop:
+
+```ts
+import { GiveUpError } from "moradon";
+
+throw new GiveUpError("the customer no longer exists");
+```
+
+## Jobs can run twice
+
+If a process crashes after the work is done but before that is saved, another process runs the job again. Write jobs so that this does no harm. When you call another service, send it the job's `id`, which stays the same for each try. Many APIs accept it as an idempotency key and ignore the repetition:
+
+```ts
+jobs.define("charge", async (input: Charge, { id }) => {
+  await payments.charge(input, { idempotencyKey: id });
+});
+```
+
+## Time limits and stopping
+
+One try can take 5 minutes. When the time is up, or the app stops, calls made with Moradon's [`fetch`](request-response.md#stop-work-when-the-client-leaves) are cancelled. Pass the job's `signal` to anything else that can take long:
+
+```ts
+jobs.define("export", (input: Export, { signal }) => makeExport(input, signal), {
+  timeoutSeconds: 1800,
+  attempts: 3,
+});
+```
+
+When the app stops, running jobs have 5 seconds to finish. Those that don't are started again by the next process.
+
+## Options
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `new Jobs({ concurrency })` | `10` | Jobs that each process runs at the same time |
+| `define(…, { attempts })` | `8` | Tries before a job counts as failed |
+| `define(…, { timeoutSeconds })` | `300` | Time limit for one try |
+
+## Run jobs in a separate process
+
+Jobs share a process with your requests, so a job that computes for a long time slows requests down. You can use [threads](threads.md) for the computation, or move all jobs into a program of their own:
+
+In the program that serves the app, set `concurrency` to `0`. It then adds jobs but runs none:
+
+```ts
+// create-app.ts
+const jobs = new Jobs({ database, concurrency: 0 });
+```
+
+The other program defines the same jobs and runs them. It has no app that would start the database and the jobs, so start them yourself:
+
+```ts
+// worker.ts
+import { Database, Jobs } from "moradon";
+
+const database = new Database("sqlite://data/app.db");
+const jobs = new Jobs({ database });
+
+jobs.define("welcome", async (input: { name: string }) => {
+  console.log(`Welcome, ${input.name}!`);
+});
+
+await database.start();
+await jobs.start();
+```
+
+The worker looks for new jobs once a second. To start them immediately, use PostgreSQL and pass both programs a [`PostgresBus`](clustering.md#several-machines), which sends messages between programs through the database: `new Jobs({ database, bus: new PostgresBus(database) })`.
+
+## Test jobs
+
+In a test, jobs don't run by themselves. `jobs.runDue()` runs all that are due and waits for them:
 
 ```ts
 // app.test.ts
 import { expect, test } from "bun:test";
 import { Database } from "moradon";
 import { visitor } from "moradon/testing";
-import { createApp } from "./app.ts";
+import { createApp } from "./create-app.ts";
 
-test("the welcome is sent by a job", async () => {
-  const database = new Database("sqlite://:memory:");
+test("sends a welcome message", async () => {
+  await using database = new Database("sqlite://:memory:");
   const sent: string[] = [];
   const { app, jobs } = createApp(database, (text) => sent.push(text));
+
   await visitor(app).post("/sign-up", { json: { name: "Ada" } });
   await jobs.runDue();
-  expect(sent).toEqual(["welcome, Ada"]);
-  await database.stop();
+  expect(sent).toEqual(["Welcome, Ada!"]);
 });
 ```
-
-`bun test` runs it.
-
-## Adding and running jobs
-
-Use a job for work that a request shouldn't wait for, or that has to happen even if a process crashes:
-
-```ts
-const jobs = new Jobs({ database });
-
-const makeInvoice = jobs.define("make-invoice", async ({ orderId }: { orderId: string }, { signal }) => {
-  await invoices.make(orderId, signal);
-});
-jobs.every("daily-report", { cron: "0 7 * * *", timeZone: "Europe/Berlin" }, () => reports.send());
-
-app.with(database).with(jobs); // the processes that serve the app also do its jobs
-
-await database.transaction(async () => {
-  await orders.add(order);
-  await makeInvoice.add({ orderId: order.id }); // there is an invoice if there is an order, and only then
-});
-```
-
-- **They are kept in the database**, in SQLite or PostgreSQL, so you need nothing else. A job starts at once if any process of the same `serve` has time for it. Programs on other machines, or started on their own, look once a second, or are told at once if all have `new Jobs({ database, bus })` with a [`PostgresBus`](processes.md#several-machines).
-- **A job that fails is tried again**, after about 10 seconds at first, then three times as long each time. After 8 times, or `attempts`, it is logged as an error and kept for 30 days: `jobs.failed()` lists those, and `jobs.retry(id)` starts one over. A job can throw `GiveUpError` if trying again wouldn't help.
-- **A job may run twice**, such as when a process dies just after the work was done. If a process dies, another one starts its jobs over after 30 seconds. Where that matters, use `id`, which stays the same: many APIs accept it as an idempotency key.
-- One try may take 5 minutes, or `timeoutSeconds`. Then `signal` aborts. When the app stops, jobs have 5 seconds to finish, and otherwise start over in another process.
-- `add(input, { delaySeconds: 3600 })` waits before it runs. `add(input, { key: orderId })` adds nothing while there already is one with this key.
-- `every` takes `{ cron }` or `{ minutes }`, and runs once for all processes. If the app was down at the time, it runs once after the start. If the last run isn't over, the next is left out.
-- Each process does 10 jobs at once, or `concurrency`. Work that keeps the processor busy slows down requests, so do that in a program of its own: `serve` the app with `new Jobs({ database, concurrency: 0 })`, which only adds jobs, and call `database.start()` and `jobs.start()` elsewhere.
-- Inputs are kept as JSON, for anyone who can read the database. After an update, the new version gets the jobs of the old one.
-- In tests, `await jobs.runDue()` does all that is due and then returns.
-
-`database.afterCommit(() => channel.publish(…))` is the light version, for what may be lost in a crash. It runs once the transaction is kept.

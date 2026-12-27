@@ -1,12 +1,8 @@
-# Heavy work in threads
+# Threads
 
-A handler that waits, such as for a database or another server, holds nobody up. At each `await` the process goes on with other requests, and comes back once the answer is there.
+Bun runs your JavaScript on one thread per process. A handler that **waits**, for a database or another server, is no problem: other requests continue in the meantime. A handler that **computes**, such as resizing an image, blocks every other request until it's done.
 
-A handler that computes is different: it blocks its whole process until it's done. `Threads` runs such work in other threads, and the handler waits for it like for anything else.
-
-## Example: counting primes
-
-To run it, [install Moradon](getting-started.md#install) in a folder and add these files:
+`Threads` moves that computation to another thread:
 
 ```ts
 // primes.ts
@@ -29,46 +25,41 @@ const primes = new Threads<typeof import("./primes.ts")>(new URL("./primes.ts", 
 
 export default new App().with(primes).get("/primes/:limit", async (c) => {
   const limit = Math.min(Number(c.req.param("limit")), 5_000_000);
-  return c.json(await primes.run("countPrimes", [limit], { signal: c.signal }));
+  return c.json(await primes.run("countPrimes", [limit]));
 });
 ```
 
-```ts
-// app.test.ts
-import { expect, test } from "bun:test";
-import { visitor } from "moradon/testing";
-import app from "./app.ts";
-
-test("primes are counted", async () => {
-  const answer = await visitor(app).get("/primes/:limit", { param: { limit: 100 } });
-  expect(answer.body).toBe(25);
-});
-```
-
-`bun test` runs it. The names, arguments and results of `run` are typed from the module.
-
-## What it changes
-
-Four clients ask for 20 ms of work all the time, while eight others send small requests to the same process:
-
-| The work is done | Small requests/s | Median of a small one | Heavy requests/s |
-| --- | --- | --- | --- |
-| In the handler | 83 | 81 ms | 50 |
-| In four threads | 93,570 | 0.08 ms | 198 |
-
-[Speed](speed.md#how-it-was-measured) says how this was measured.
+`run` takes the name of an exported function and a list of its arguments. Both are typed.
 
 ## When to use it
 
-- **From about a millisecond of work on**, such as resizing images or making PDFs. Handing a call over takes about 10 µs, which is more than a small handler needs in all.
-- **Not for work that has to happen even after a crash.** That is what a [job](jobs.md) is for. A job can call `run` too.
-- **It doesn't add processors.** With one [worker process](processes.md) per core, all cores together do as much work as before. But small requests no longer wait behind large ones.
+Use it for work that computes for about a millisecond or more, such as images, PDFs or large files. Calling a thread takes about 10 µs, so for shorter work it costs more than it saves.
 
-## Good to know
+This shows the difference. Four clients keep requesting 20 ms of computation, while eight others send small requests:
 
-- Each process has 2 threads, or as many as `threads` says: `new Threads(url, { threads: 4 })`. They start with the first calls.
-- **If too much comes in, it says so.** Once 1000 calls wait (`maxWaiting`), more are refused with a 503 at once.
-- **Pass `c.signal`**, so that work ends when the client has gone or the time is up. That ends the thread, and another takes its place. Nothing else can stop code that computes.
-- Arguments and results are copied. Each thread has its own copy of the module's variables.
-- An `HttpError` that the function throws arrives as one.
-- `moradon build` packs the module along if it is named as above, with `new URL("./primes.ts", import.meta.url)`.
+| Where the work runs | Small requests per second | Typical wait for a small request |
+| --- | --- | --- |
+| In the handler | 83 | 81 ms |
+| In four threads | 93,570 | 0.08 ms |
+
+Threads don't make the computation itself faster, and don't add CPU cores. They keep short requests from waiting for long ones.
+
+If the work must finish even after a crash, use a [job](jobs.md). A job can call `run` too.
+
+## Options
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `threads` | `2` | Threads in each process |
+| `maxWaiting` | `1000` | Calls that can wait for a free thread. Further ones get a `503` immediately, so that they don't pile up |
+
+```ts
+new Threads<typeof import("./images.ts")>(new URL("./images.ts", import.meta.url), { threads: 4 });
+```
+
+## Things to know
+
+- **Arguments and results are copied**, because threads don't share memory. Variables in the module exist once per thread.
+- **Work stops when the client disconnects** or the request times out. Unlike a handler, a thread can be ended from outside, so Moradon ends it and starts another one when needed. To let it finish, pass `{ signal: null }` as the third argument of `run`.
+- **An `HttpError`** thrown in the thread reaches your handler as an `HttpError`.
+- Write the path as `new URL("./file.ts", import.meta.url)`, so that `moradon build` finds the file and includes it.

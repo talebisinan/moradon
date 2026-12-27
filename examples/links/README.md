@@ -50,5 +50,5 @@ Only `http` and `https`. A link to `javascript:…` could run a script for whoev
 
 ## Read more
 
-- [Rate limits and other protection](../../docs/protection.md)
-- [Schedules](../../docs/jobs.md#adding-and-running-jobs)
+- [Rate limiting and security](../../docs/security.md)
+- [Schedules](../../docs/jobs.md#schedules)

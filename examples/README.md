@@ -25,4 +25,4 @@ bun test ./examples/shop
 
 The others start the same way, with their own `main.ts`. `notes` needs [`shm-transport`](https://github.com/talebisinan/shm-transport). While it runs, `bun examples/notes/client.ts` calls it over both connections.
 
-[Structuring an app](../docs/structure.md) explains why the files are split the way they are.
+[Project structure](../docs/project-structure.md) explains why the files are split the way they are.
