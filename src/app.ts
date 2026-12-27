@@ -9,7 +9,7 @@ import { closeHome, type Home, openHome, tick } from "./home.ts";
 import { isJson } from "./json.ts";
 import { log } from "./log.ts";
 import { type MaybePromise, then } from "./maybe-promise.ts";
-import type { Middleware } from "./middleware.ts";
+import type { Middleware, Step } from "./middleware.ts";
 import { isAllowedOrigin } from "./origin.ts";
 import { checkPath, type Join, join, type ParamsOf, type Path } from "./path.ts";
 import { EventsReply, HeaderList, JSON_TYPE, Reply } from "./reply.ts";
@@ -259,8 +259,10 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   readonly websocket = socketHandler;
 
   /** Runs middleware around the routes that are added after this, and around requests that have no route. */
+  use<Adds>(step: Step<Vars, Adds>): App<Vars & Adds, R, Needs>;
   use(middleware: Middleware<Vars>): this;
-  use<Adds>(middleware: Middleware<Adds>): App<Vars & Adds, R, Needs>;
+  // A `Step` whose variables are missing would fit here otherwise, as if it set them itself.
+  use<Adds>(middleware: Middleware<Adds> & { readonly "~adds"?: never }): App<Vars & Adds, R, Needs>;
   use(middleware: AnyMiddleware): unknown {
     this.#checkOpen();
     this.#layers.push({ middleware, scopes: [this.#scope] });

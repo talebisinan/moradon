@@ -15,3 +15,13 @@ export type Middleware<Adds = {}> = (
   next: Next,
   // biome-ignore lint/suspicious/noConfusingVoidType: a function without a return gives void
 ) => MaybePromise<Reply | void>;
+
+/**
+ * What `provide`, `before` and `after` make: middleware that says apart which variables it reads and which it adds.
+ * So `app.use` can tell its function what earlier middleware has set.
+ */
+export interface Step<Reads = {}, Adds = {}> {
+  (c: Context<Reads>, next: Next): MaybePromise<Reply>;
+  /** It has no value. */
+  readonly "~adds": Adds;
+}

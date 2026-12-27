@@ -1,5 +1,5 @@
 /** Logging in takes only a name. For passwords and emails, see `Accounts`. */
-import { App, HttpError, type Middleware, type Session } from "moradon";
+import { App, type Context, HttpError, provide, type Session } from "moradon";
 import { z } from "zod";
 
 export interface Visitor {
@@ -20,9 +20,8 @@ export const loginRoutes = new App<{ session: Session<Visitor> }>()
   });
 
 /** Lets only those pass who are logged in, and gives the routes after it their `name`. */
-export const requireLogin: Middleware<{ session: Session<Visitor>; name: string }> = (c, next) => {
+export const requireLogin = provide("name", (c: Context<{ session: Session<Visitor> }>) => {
   const visitor = c.get("session").data;
   if (!visitor) throw new HttpError(401, "log in first");
-  c.set("name", visitor.name);
-  return next();
-};
+  return visitor.name;
+});

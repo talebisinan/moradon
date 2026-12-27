@@ -32,6 +32,8 @@ export default new App()
 
 To reject a request in any of them, throw an [`HttpError`](error-handling.md).
 
+Inside `use`, a helper knows the variables that earlier middleware has set. [Require a login](sessions.md#require-a-login) uses that to read the session.
+
 ## Write your own
 
 For anything else, write a function that gets the context and `next`. Calling `next()` runs the remaining middleware and the handler, and returns the response:
@@ -60,7 +62,7 @@ const withRegion: Middleware<{ region: string }> = (c, next) => {
 };
 ```
 
-To read a variable that earlier middleware has set, list it in the type too. The three helpers can't do that, because they don't know what ran before them, so write the function in full. [Require a login](sessions.md#require-a-login) is an example.
+If it also reads a variable that earlier middleware has set, list that in the type too.
 
 ## Use it for some routes only
 

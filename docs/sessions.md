@@ -33,24 +33,42 @@ export function createApp(database: Database) {
 
 ## Require a login
 
-To protect many routes, move the check into [middleware](middleware.md). It reads the session, and sets `user` for the routes after it:
+To protect many routes, check the session once with [`provide`](middleware.md#the-three-helpers). It sets `user` for the routes after it, or rejects the request:
+
+```ts
+app
+  .use(session<{ name: string }>({ store }))
+  .use(
+    provide("user", (c) => {
+      const { data } = c.get("session");
+      if (!data) throw new HttpError(401, "please log in");
+      return data;
+    }),
+  )
+  .get("/hello", (c) => c.text(`Hello ${c.get("user").name}`));
+```
+
+### In a separate file
+
+Inside `use`, TypeScript knows from the chain that there is a session. In another file it can't, so name the variables that the code reads:
 
 ```ts
 // require-user.ts
-import { App, HttpError, type Middleware, type Session } from "moradon";
+import { App, type Context, HttpError, provide, type Session } from "moradon";
 
 interface User {
   name: string;
 }
 
-export const requireUser: Middleware<{ session: Session<User>; user: User }> = (c, next) => {
+export const requireUser = provide("user", (c: Context<{ session: Session<User> }>) => {
   const { data } = c.get("session");
   if (!data) throw new HttpError(401, "please log in");
-  c.set("user", data);
-  return next();
-};
+  return data;
+});
 
-export const notes = new App<{ user: User }>().get("/", (c) => c.text(`Notes of ${c.get("user").name}`));
+// an app that is mounted after requireUser
+export const notes = new App<{ user: User }>()
+  .get("/", (c) => c.text(`Notes of ${c.get("user").name}`));
 ```
 
 ```ts
@@ -60,7 +78,7 @@ app
   .route("/notes", notes);
 ```
 
-The type of the middleware lists `session`, which it reads, and `user`, which it sets. A mounted app such as `notes` lists what it reads in `App<…>`, because it is written apart from the app that provides it.
+If you forget the session or `requireUser`, that is a type error.
 
 ## Use a session
 

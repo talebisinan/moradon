@@ -43,7 +43,7 @@ export { type RateLimitOptions, rateLimit } from "./middleware/rate-limit.ts";
 export { type SecureHeadersOptions, secureHeaders } from "./middleware/secure-headers.ts";
 export { after, before, provide } from "./middleware/steps.ts";
 export { timeout } from "./middleware/timeout.ts";
-export type { Middleware, Next } from "./middleware.ts";
+export type { Middleware, Next, Step } from "./middleware.ts";
 export type { Origins } from "./origin.ts";
 export { PostgresBus, type PostgresBusOptions } from "./postgres-bus.ts";
 export { type Hits, type RateLimitStore, SqlRateLimits } from "./rate-limit-store.ts";
