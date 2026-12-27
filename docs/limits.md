@@ -4,7 +4,8 @@
 - **Whoever can open the socket's file can call every route.** Middleware runs there as it does for HTTP, but nothing tells it which connection a request used.
 - `shm-transport` only runs on Linux, and its native part has to be built with Rust.
 - **Without `PostgresBus` and `SqlRateLimits`, channels and limits are shared by the processes of one `serve`**, and not with other machines or containers.
-- If the supervisor is killed by `SIGKILL` while a process hangs, that process stays and keeps the port until it is killed too. The supervisor's folder in `/tmp` stays as well.
+- If the main process is killed by `SIGKILL` while a process hangs, that process stays and keeps the port until it is killed too. Its folder in `/tmp` stays as well.
+- With `cacheSeconds`, a request right after a logout may still get through in another process. See [Remembering logins](accounts.md#remembering-logins).
 - If two requests update the same session at once, the later one counts.
 - Several processes haven't been tried on anything but Linux.
 - Sockets and events only work over HTTP.

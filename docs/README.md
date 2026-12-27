@@ -23,6 +23,7 @@ Each starts with a small example that you can run, followed by the details.
 | [Settings and logs](settings-and-logs.md) | Typed environment variables, and what is logged |
 | [Protection and time limits](protection.md) | What is on by default, and how to change it |
 | [Clustering](processes.md) | Worker processes, how they share state, crashes, reloads and several machines |
+| [Heavy work in threads](threads.md) | Resizing images and the like, without holding up other requests |
 | [Deploying](deploying.md) | Docker, Caddy, or a single executable |
 
 ## Background

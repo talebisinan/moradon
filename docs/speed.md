@@ -1,9 +1,10 @@
 # Speed
 
-This compares the ways to call a Moradon app: over HTTP, over shared memory, and by a direct call inside one process.
+How long a request takes, what its parts cost, and how much one process or several can do.
 
 - **Over shared memory, one request at a time is 15 to 18 times faster than over HTTP.** With a pause between calls, it's about 4 times faster.
 - **Moradon's own work is a small part of an HTTP request.** For small requests, a direct call without any connection takes 1 to 3 µs. The same request over HTTP takes 25 to 36 µs.
+- **What a handler does counts more than the framework.** A session in the database costs more than all of the routing.
 
 ## What is compared
 
@@ -33,30 +34,18 @@ It sends a small JSON object, which is checked with Zod and sent back.
 
 ## Direct calls
 
-The code that handles requests was reworked after the tables above were measured. This compares it with the version before:
+What Moradon itself takes, for one request at a time:
 
-| Request, one at a time | Before | Now | Difference |
-| --- | --- | --- | --- |
-| `GET` with a parameter | 1.73 µs | 1.45 µs | 16% less |
-| `GET` with a parameter and two query values | 2.12 µs | 1.50 µs | 29% less |
-| `POST` with JSON that is checked | 2.28 µs | 1.78 µs | 22% less |
-| Unknown path (404) | 2.55 µs | 1.15 µs | 55% less |
+| Request | Median |
+| --- | --- |
+| `GET` with a parameter | 1.45 µs |
+| `GET` with a parameter and two query values | 1.50 µs |
+| `POST` with JSON that is checked | 1.78 µs |
+| Unknown path (404) | 1.15 µs |
 
-**Over HTTP you won't notice it.** The two requests of the first tables took about 3% less time there, which is within the variation between rounds.
+Headers cost little: a route that only answers with text takes 0.53 µs if it sets one header, 0.80 µs with three, 1.24 µs with four and 2.06 µs with 16.
 
-**Replies with many headers of their own got slower.** This is a direct call that sets headers with `c.header` and answers with text:
-
-| Headers set | Before | Now |
-| --- | --- | --- |
-| 1 | 0.86 µs | 0.53 µs |
-| 3 | 1.03 µs | 0.80 µs |
-| 4 | 1.07 µs | 1.24 µs |
-| 8 | 1.32 µs | 1.56 µs |
-| 16 | 1.77 µs | 2.06 µs |
-
-Up to three headers are kept in a short list, which is faster. From the fourth on, they move to a `Headers` object, and that move costs about 0.2 to 0.5 µs.
-
-## How to read the tables
+## How to read these tables
 
 - **Median**: half of the requests were faster than this. They were sent one at a time, each right after the last.
 - **99% under**: only 1 in 100 requests took longer.
@@ -71,20 +60,25 @@ Up to three headers are kept in a short list, which is faster. From the fourth o
 - **In most apps, neither connection is what takes the time.** SQL queries and the work of the handlers usually take far longer.
 - **Shared memory pays off for many small calls** between services on one machine. If the handler itself takes milliseconds, nobody notices the difference.
 
-## How it was measured
+## Databases and sessions
 
-- HTTP and shared memory on 2026-12-26, direct calls on 2026-12-27, on a desktop computer with an AMD Ryzen 9 7900X3D (12 cores) and Linux 7.3. Nothing else was using the CPU noticeably.
-- With Bun 1.5.0 and Zod 4.6.7.
-- The server and the client were one process each. Numbers are the median of seven rounds of half a second for each test, in a different order each round.
-- The times include writing and parsing the JSON.
+Requests per second over HTTP, answered by one process with 64 requests at a time:
 
-- Direct calls were measured with other scripts and a different number of rounds, so don't compare their times with the first tables to the last digit.
+| What the handler does | Requests/s |
+| --- | --- |
+| Answers with a small JSON object | 115k |
+| The same, and the request is logged | 110k |
+| Reads a row from SQLite | 86k |
+| Writes 20 rows to SQLite in a transaction | 20k |
+| Reads a session from SQLite | 70k |
+| Reads a session from PostgreSQL on the same machine | 47k |
+| Reads a session that the process [remembers](accounts.md#remembering-logins) | 101k to 103k |
 
-To repeat the first tables, run `bun bench/bench.ts 7`. It takes about four minutes. To compare two versions of Moradon, run `bun bench/compare.ts OLD_FOLDER NEW_FOLDER 7 --group main`, which takes about five.
+**Heavy work** in a handler holds up all other requests of its process. [Heavy work in threads](threads.md#what-it-changes) has the numbers with and without threads.
 
 ## With more worker processes
 
-This measures requests per second with 1 to 8 [workers](processes.md) and 48 requests at a time, on the same computer and day. Numbers are the median of two rounds.
+This measures requests per second with 1 to 8 [workers](processes.md) and 48 requests at a time, on the same computer. Numbers are the median of two rounds.
 
 | Handler | Connection | 1 worker | 2 workers | 4 workers | 8 workers |
 | --- | --- | --- | --- | --- | --- |
@@ -98,4 +92,20 @@ This measures requests per second with 1 to 8 [workers](processes.md) and 48 req
 
 **Messages between workers:** a WebSocket message takes 32 to 55 µs to reach a client of another worker, and 19 to 32 µs to reach one of the same worker. That includes the way from the sending client to the server.
 
-To repeat it, run `bun bench/scaling.ts 2`.
+## How it was measured
+
+All on a desktop computer with an AMD Ryzen 9 7900X3D (12 cores), Linux 7.3, Bun 1.5.0 and Zod 4.6.7. The server and the client were a process each. Times in the first two tables include writing and parsing the JSON.
+
+| Measurement | Date | Rounds | To repeat it |
+| --- | --- | --- | --- |
+| GET and POST | 2026-12-26 | 7 | `bun bench/bench.ts 7` |
+| Direct calls | 2026-12-27 | several | With scripts that aren't in the repository |
+| Databases and sessions | 2026-12-27 | 7 | `bun bench/routes.ts 7` |
+| Threads | 2026-12-27 | 5 | `bun bench/threads.ts 5` |
+| Worker processes | 2026-12-26 | 2 | `bun bench/scaling.ts 2` |
+
+- Numbers are the median of the rounds.
+- **Other programs were running** while databases, sessions and threads were measured, so those numbers are less exact than the others. Compare them with each other, not with the first tables.
+- Moradon's handling of requests has changed since the first two tables were measured. That made about 3% of difference to them, less than between two rounds.
+- To compare two versions of Moradon, run `bun bench/compare.ts OLD_FOLDER NEW_FOLDER 7 --group main`.
+- Sessions in PostgreSQL are measured if `TEST_POSTGRES_URL` names a database.

@@ -16,7 +16,7 @@ const DOCS: readonly (readonly [group: string, names: readonly string[]])[] = [
     "Guides",
     ["routes", "database", "accounts", "jobs", "live-updates", "pages", "client", "tests", "protection"],
   ],
-  ["In production", ["settings-and-logs", "processes", "deploying", "shared-memory"]],
+  ["In production", ["settings-and-logs", "processes", "threads", "deploying", "shared-memory"]],
   ["Background", ["design", "speed", "limits"]],
 ];
 const EXAMPLES = ["hello", "notes", "shop", "links", "bookings", "monitor", "chat"];
@@ -99,7 +99,7 @@ function resolveLink(page: Page, href: string): string {
 }
 
 const codeBlock = (code: string, language: string) =>
-  `<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>${highlight(code.trimEnd(), language)}</code></pre></div>`;
+  `<div class="code"><pre tabindex="0"><code>${highlight(code.trimEnd(), language)}</code></pre></div>`;
 
 function render(page: Page, markdown: string): string {
   return Bun.markdown
@@ -159,11 +159,26 @@ const navigation = (current: Built) =>
     })
     .join("");
 
+/** Leaves out a heading and what follows it, up to the next one. */
+function withoutSection(html: string, id: string): string {
+  const start = html.indexOf(`<h2 id="${id}">`);
+  if (start < 0) {
+    problems.push(`README.md has no #${id}, which the front page leaves out`);
+    return html;
+  }
+  const end = html.indexOf("<h2 ", start + 1);
+  return html.slice(0, start) + (end < 0 ? "" : html.slice(end));
+}
+
 /** The front page: what Moradon is with the first example beside it, then the rest of the README, then all guides. */
 function front({ body }: Built): string {
   const tagline = /<\/h1>\s*<p>([\s\S]*?)<\/p>\s*<p>([\s\S]*?)<\/p>/.exec(body)!;
   const code = /<h2 id="example">[\s\S]*?<\/h2>\s*(<div class="code">[\s\S]*?<\/div>)/.exec(body)!;
-  const rest = body.slice(tagline.index + tagline[0].length).replace(/, also <a [^>]*>as a website<\/a>/, "");
+  // The menu and the end of the page have what these say.
+  const rest = ["learn-more", "contributing", "license"].reduce(
+    withoutSection,
+    body.slice(tagline.index + tagline[0].length).replace(code[0], () => ""),
+  );
   const guides = groups
     .map((group) => {
       const items = inGroup(group)
@@ -174,8 +189,9 @@ function front({ body }: Built): string {
     .join("");
   return `<div class="hero"><div><h1>Moradon</h1><p class="lead">${tagline[1]}</p><p>${tagline[2]}</p>
     <p class="actions"><a class="button" href="getting-started.html">Get started</a> <a class="button quiet" href="examples.html">See the examples</a></p></div>${code[1]}</div>
-    ${rest.replace(code[1]!, () => "")}
-    <h2 id="all-guides"><a class="anchor" href="#all-guides">All guides</a></h2><div class="guides">${guides}</div>`;
+    ${rest}
+    <h2 id="all-guides"><a class="anchor" href="#all-guides">All guides</a></h2><div class="guides">${guides}</div>
+    <p>Moradon is free to use under the <a href="${REPOSITORY}/blob/main/LICENSE">MIT license</a>. To change it, see <a href="${REPOSITORY}/blob/main/CONTRIBUTING.md">Working on Moradon</a>.</p>`;
 }
 
 const layout = await Bun.file(join(import.meta.dir, "layout.html")).text();

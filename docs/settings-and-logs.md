@@ -55,4 +55,4 @@ log.error("payment failed", { orderId: 7, error });
 - **All that is logged for one request has the same `requestId`**, wherever in the code that is. The reply has it as `X-Request-Id`.
 - Details with names such as `password`, `token` or `cookie` are hidden. A request's query isn't logged.
 - `log.with({ job: 3 })` adds a detail to each message. `LOG_LEVEL` is `debug`, `info`, `warn` or `error`, and `LOG_FORMAT` is `text` or `json`.
-- Logging a request takes about 10 µs, against about 90 µs for the request itself. `serve(url, { logRequests: false })` turns it off.
+- Logging a request takes about 1 µs of the processor's time. `serve(url, { logRequests: false })` turns it off.

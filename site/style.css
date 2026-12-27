@@ -59,6 +59,11 @@ header {
   background: var(--ground);
   border-bottom: 1px solid var(--line);
 }
+.brand,
+.github,
+.menu {
+  flex: none;
+}
 .brand {
   font-size: 1.2rem;
   font-weight: 700;
@@ -143,7 +148,8 @@ nav {
   align-self: start;
   max-height: calc(100vh - 3.75rem);
   overflow: auto;
-  padding-block: 2rem;
+  margin-left: -0.6rem;
+  padding: 2rem 0 2rem 0.6rem;
   font-size: 0.95rem;
 }
 nav h2 {
@@ -308,6 +314,10 @@ td:first-child {
   columns: 16rem;
   padding-left: 1.2rem;
 }
+.files li {
+  margin: 0;
+  padding-block: 0.2rem;
+}
 
 .hero {
   display: grid;
@@ -325,7 +335,7 @@ td:first-child {
   line-height: 1.4;
 }
 .hero pre {
-  font-size: 0.95rem;
+  font-size: 0.8rem;
 }
 .actions {
   display: flex;
@@ -418,21 +428,4 @@ footer {
   pre {
     font-size: 0.9rem;
   }
-}
-
-.brand,
-.github,
-.menu {
-  flex: none;
-}
-nav {
-  margin-left: -0.6rem;
-  padding-left: 0.6rem;
-}
-.hero pre {
-  font-size: 0.875rem;
-}
-.files li {
-  margin: 0;
-  padding-block: 0.2rem;
 }

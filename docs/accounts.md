@@ -65,6 +65,7 @@ app
 
 - `start`, `update` and `end` are kept once the reply is made. `start` always makes a new id, so an id that someone planted before the login is worth nothing.
 - The store has only a hash of the id. `MemorySessions` is for tests, and anything that implements `SessionStore` can be a store.
+- `new SqlSessions(database, { cacheSeconds: 5 })` has each process remember sessions instead of asking the database for each request. [What that means for a logout](#remembering-logins) is the same as for accounts.
 - A session ends after two weeks without use, or after `maxAge` seconds.
 - **Safari** doesn't take these cookies from `http://localhost`. Use `secure: false` there while you develop.
 - For people who log in with a password, use `Accounts` instead, which has sessions of its own.
@@ -122,6 +123,16 @@ Links in emails open your pages `/set-password#token` and `/confirm-email#token`
 **Your own data** can refer to `moradon_accounts (id)`, a text. With `ON DELETE CASCADE` it goes when you call `accounts.delete(id)`. `onSignUp` runs for each new account in the same transaction. `accounts.create(email, password)` makes one without an email, such as the first admin. For a page where an admin sees to the accounts, `accounts.list()` gives them all, the oldest first, with how many places each is logged in at, and `accounts.setPassword(id, password)` gives one another password and ends its logins. `await accounts.checkPassword(c, password)` has a user confirm something that can't be undone.
 
 There is no second factor, and no login by Google or others.
+
+### Remembering logins
+
+Each request with `accounts.required` looks for the login in the database. If that is what slows your app down, such as with PostgreSQL on another machine, `new Accounts({ …, cacheSeconds: 5 })` has each process remember logins for that long.
+
+- **A logout or a new password still counts in all processes, but a moment later.** They tell each other through a channel, so a request that arrives right after a logout may get through once more.
+- **On several machines**, pass `bus` too, such as a [`PostgresBus`](processes.md#several-machines). Without it, other machines only notice when the time is over.
+- What you change in the tables by hand is noticed when the time is over.
+
+It's off by default, because then a login ends at once for every request.
 
 ## Email
 

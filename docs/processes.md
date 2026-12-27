@@ -60,7 +60,7 @@ These parts of Moradon work across all workers without setup:
 | What | How it's shared |
 | --- | --- |
 | [Channels](live-updates.md), for WebSockets and live updates | A worker sends each message to the main process over a Unix socket, and that passes it on to the other workers |
-| Rate limits | The main process counts for all workers. The counts start again when it restarts |
+| Rate limits | The main process counts for all workers. The counts start again when it restarts. A worker refuses by itself those who have used up their limit |
 | Sessions, with `SqlSessions` | In your SQL database |
 | [Accounts](accounts.md) and [jobs](jobs.md) | In your SQL database. Each job is taken by one worker |
 
@@ -88,6 +88,10 @@ prices.publish("changed", price); // from any worker
 | A replacement worker fails to start 8 times in a row | Exits with an error, so that Docker or systemd can react |
 | The main process is killed | The workers exit too |
 
+## Work that keeps the processor busy
+
+A handler that computes for long blocks all other requests of its worker. [Heavy work in threads](threads.md) shows how to avoid that.
+
 ## Several machines
 
 Workers on different machines or in different containers have no common main process. Use PostgreSQL to connect them:
@@ -106,17 +110,3 @@ app.with(database).with(bus);
 ## Good to know
 
 **Reloads under heavy load:** when a process stops, Linux resets the connections that it had yet to accept. With 8 clients that connected as fast as they could, that was about 1 of 14,000 new connections. Open connections aren't affected. To avoid nearly all of it, set `net.ipv4.tcp_migrate_req=1` (Linux 5.14), such as with `docker run --sysctl net.ipv4.tcp_migrate_req=1`.
-
-## Threads
-
-Over [shared memory](shared-memory.md), an app can also run on several threads of one process. Workers are the better choice for most apps, because a crash affects only one of them. Threads don't share channels or rate limits.
-
-`shmService(app)` makes an app a service of `shm-transport`:
-
-```ts
-// service.ts
-export default () => shmService(app);
-
-// main.ts
-await serveOnThreads({ path, threads: 4, service: new URL("./service.ts", import.meta.url) });
-```

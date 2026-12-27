@@ -81,7 +81,8 @@ app.with(database); // connects before the app takes requests, and closes at the
 - **A transaction covers all that its function calls**, so repositories don't have to pass it around. Transactions can be in others, and then only the inner one is undone if it fails. If a statement in one fails, nothing of it is kept.
 - **Migrations** are files such as `001_users.sql`. Each runs once, in a transaction, before the first statement. Any number of processes may start at the same time. `moradon migration add-users` makes a new file. One that ran already can't be changed.
 - `isDuplicate(error)` tells whether a unique value was taken.
-- **SQLite** works well with several processes on one machine. It is set up for that, and checks foreign keys. Transactions run one after the other, so keep them short. Bun's own `SQL` has a trap here: statements of other requests become a part of whatever transaction is open, and are undone with it. `Database` has them wait instead.
+- **SQLite** works well with several processes on one machine. It is set up for that, and checks foreign keys. Transactions run one after the other, so keep them short. A `SELECT` doesn't wait for them, and sees the data as it was before. Statements stay prepared, by `bun:sqlite`. Bun's own `SQL` has a trap here: statements of other requests become a part of whatever transaction is open, and are undone with it. `Database` has them wait instead.
+- `database.connection` is Bun's own `SQL`, for what `sql` doesn't have. With SQLite it's a second connection to the same file, so only read by it. A database in memory has none.
 - PostgreSQL gives `BIGINT` as text, and SQLite gives a `BOOLEAN` as 0 or 1.
 
 `app.with` takes anything that has `start` or `stop`, and `app.onStop` a function. What was added last stops first.

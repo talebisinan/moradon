@@ -65,7 +65,7 @@ await database.transaction(async () => {
 });
 ```
 
-- **They are kept in the database**, in SQLite or PostgreSQL, so you need nothing else. A job starts at once if the process that added it isn't busy, and otherwise within about a second.
+- **They are kept in the database**, in SQLite or PostgreSQL, so you need nothing else. A job starts at once if any process of the same `serve` has time for it. Programs on other machines, or started on their own, look once a second, or are told at once if all have `new Jobs({ database, bus })` with a [`PostgresBus`](processes.md#several-machines).
 - **A job that fails is tried again**, after about 10 seconds at first, then three times as long each time. After 8 times, or `attempts`, it is logged as an error and kept for 30 days: `jobs.failed()` lists those, and `jobs.retry(id)` starts one over. A job can throw `GiveUpError` if trying again wouldn't help.
 - **A job may run twice**, such as when a process dies just after the work was done. If a process dies, another one starts its jobs over after 30 seconds. Where that matters, use `id`, which stays the same: many APIs accept it as an idempotency key.
 - One try may take 5 minutes, or `timeoutSeconds`. Then `signal` aborts. When the app stops, jobs have 5 seconds to finish, and otherwise start over in another process.

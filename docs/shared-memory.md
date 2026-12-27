@@ -43,6 +43,22 @@ The [`notes` example](../examples/notes) is a complete app that does this.
 - **It uses more CPU.** After each call, both sides keep checking for the next one for up to 50 µs before they sleep. That is where much of the speed comes from, but it keeps a CPU core busy on each side under load.
 - **Access works differently.** Anyone who can open the socket's file can call every route. You should choose where that file is and who can read it.
 
+## On several threads
+
+Over shared memory, an app can also run on several threads of one process. [Worker processes](processes.md) are the better choice for most apps, because a crash affects only one of them. These threads don't share channels or rate limits.
+
+`shmService(app)` makes an app a service of `shm-transport`:
+
+```ts
+// service.ts
+export default () => shmService(app);
+
+// main.ts
+await serveOnThreads({ path, threads: 4, service: new URL("./service.ts", import.meta.url) });
+```
+
+To keep heavy work out of the way of other requests, use [`Threads`](threads.md) instead.
+
 ## Good to know
 
 - A message can hold up to 1 MiB.

@@ -4,6 +4,15 @@ menu.addEventListener("click", () => {
   menu.setAttribute("aria-expanded", String(navigation.classList.toggle("open")));
 });
 
+// Added here, since they do nothing without this script.
+for (const code of document.querySelectorAll(".code")) {
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "copy";
+  copy.textContent = "Copy";
+  code.prepend(copy);
+}
+
 document.addEventListener("click", async ({ target }) => {
   if (!target.matches?.(".copy")) return;
   try {

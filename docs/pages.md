@@ -53,3 +53,18 @@ If the page has links of its own, such as with React Router, use `app.page("/*",
 
 - `files` serves a folder. It leaves out hidden files and anything outside of the folder, and browsers don't load a file again that hasn't changed.
 - `page` serves an HTML file. Bun bundles what it loads, such as React and TypeScript. With `serve(app)` or `bun app.ts`, it also reloads the page while you develop, unless `NODE_ENV` is `production`. With several processes, pages are built at the start, or [ahead of time](deploying.md#one-executable), with the plugins in `bunfig.toml` under `[serve.static]`, and their files are at `/_moradon/`. **Middleware doesn't run for pages**, so keep private data in routes.
+
+## Compression
+
+**What pages load is compressed by itself**, with Brotli, when the pages are built. React goes from 212 to 57 kB that way.
+
+For replies of routes and for `files`, add the middleware `compress`:
+
+```ts
+app.use(compress()).get("/api/orders", (c) => c.json(orders));
+```
+
+It uses zstd or gzip, whichever the browser takes, for text and JSON from 1 KiB on. Leave it out in two cases:
+
+- **A proxy such as Caddy does it already.**
+- **A reply has both a secret and text that another site can choose.** Its size would then tell something about the secret.
