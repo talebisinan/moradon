@@ -4,7 +4,7 @@ A TypeScript web framework for [Bun](https://bun.com), with the parts that most 
 
 **[Documentation](https://talebisinan.github.io/moradon/)** · [Getting started](docs/getting-started.md) · [Examples](examples) · [API reference](docs/api.md)
 
-> **Status:** version 0.1.0. The API can still change, and Moradon isn't on npm yet.
+> **Status:** version 0.1.1. The API can still change, and Moradon isn't on npm yet.
 
 ## Quick start
 

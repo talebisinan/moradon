@@ -40,6 +40,7 @@ const WRONG_PASSWORD = "The password is wrong";
 export function createRoutes(service: AccountService, logins: Logins) {
   const forEveryone = new App()
     .use(neverKeep)
+    .use(answerOnceTold(service))
     .post(
       "/sign-up",
       {
@@ -172,6 +173,15 @@ export function createRoutes(service: AccountService, logins: Logins) {
       },
     );
 }
+
+/** Answers a change such as a logout once it counts in the other processes too, which may remember logins. */
+const answerOnceTold =
+  (service: AccountService): Middleware =>
+  async (c, next) => {
+    const reply = await next();
+    if (c.req.method !== "GET") await service.told();
+    return reply;
+  };
 
 /** Has neither browsers nor proxies keep replies about accounts. */
 const neverKeep: Middleware = (c, next) => {

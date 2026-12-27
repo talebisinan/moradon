@@ -34,6 +34,19 @@ describe("requests of other sites", () => {
     expect(await post("/", { origin: "https://shop.example", "sec-fetch-site": "same-origin" })).toBe(200);
   });
 
+  test("are told apart by the host that a trusted proxy was asked for", async () => {
+    const shop = new App().post("/", (c) => c.text("changed"));
+    const statusWith = async (proxies: number, headers: Record<string, string>) => {
+      await using server = await serve(shop, { port: 0, proxies, logRequests: false });
+      return (await fetch(server.url, { method: "POST", headers })).status;
+    };
+    const own = { origin: "https://shop.example", "x-forwarded-host": "shop.example" };
+    expect(await statusWith(1, own)).toBe(200);
+    expect(await statusWith(0, own)).toBe(403);
+    expect(await statusWith(1, { ...own, origin: OTHER })).toBe(403);
+    expect(await statusWith(1, { ...own, "sec-fetch-site": "cross-site" })).toBe(403);
+  });
+
   test("are fine where cors allows them", async () => {
     expect(await post("/open", { origin: OTHER, "sec-fetch-site": "cross-site" })).toBe(200);
     expect(await post("/open", { origin: OTHER, cookie: "session=1" })).toBe(403);

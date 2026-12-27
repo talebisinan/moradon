@@ -5,6 +5,15 @@ import type { ServeSettings } from "../serving/settings.ts";
 export const HUB_VARIABLE = "MORADON_HUB";
 export const WORKER_VARIABLE = "MORADON_WORKER";
 
+/** Says that a process is the guard, and what it has to know. */
+export const GUARD_VARIABLE = "MORADON_GUARD";
+export interface Guarded {
+  /** What the supervisor leaves behind if it is killed. */
+  readonly folder: string;
+  /** How long workers have to stop by themselves. */
+  readonly stopMs: number;
+}
+
 /** Where a worker finds the socket for shared memory: after stdin, stdout and stderr. */
 export const SHM_DESCRIPTOR = 3;
 
@@ -15,6 +24,10 @@ export type FromWorker =
   | { readonly type: "ready" }
   /** It answers a `ping`, so its event loop runs. */
   | { readonly type: "pong" }
+  /** It asks to hear once all others have handled what it has published before. */
+  | { readonly type: "settle"; readonly id: number }
+  /** It has handled all that came before that `sync`. */
+  | { readonly type: "synced"; readonly id: number }
   /** It asks to count a request. */
   | {
       readonly type: "hit";
@@ -28,6 +41,8 @@ export type FromWorker =
 export type ToWorker =
   | { readonly type: "start"; readonly app: string; readonly settings: ServeSettings; readonly team: Team }
   | { readonly type: "ping" }
+  | { readonly type: "sync"; readonly id: number }
+  | { readonly type: "settled"; readonly id: number }
   /** Finish what is under way, and end. `isReplaced` says that another worker takes new requests. */
   | { readonly type: "stop"; readonly isReplaced: boolean }
   | { readonly type: "hits"; readonly id: number; readonly count: number; readonly endsAt: number };

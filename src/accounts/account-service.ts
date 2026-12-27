@@ -96,6 +96,11 @@ export class AccountService {
     );
   }
 
+  /** Resolves once the other processes of the same `serve` have forgotten the logins that have changed. */
+  async told(): Promise<void> {
+    await this.#changes?.["~settled"]();
+  }
+
   /** Resolves once all emails are on their way. */
   async settle(): Promise<void> {
     while (this.#underWay.size > 0) await Promise.all(this.#underWay);

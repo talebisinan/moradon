@@ -14,6 +14,8 @@ export interface Bus {
   publish(channel: string, topic: string, json: string): void;
   /** Resolves once the messages of others arrive. */
   subscribe(channel: string, subscriber: BusSubscriber): Promise<void>;
+  /** Resolves once all others have handled what this process has published before, if the bus can tell. */
+  settled?(): Promise<void>;
 }
 
 /** The subscribers of this process, by channel. */

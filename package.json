@@ -1,6 +1,6 @@
 {
   "name": "moradon",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A TypeScript web framework for Bun, with routing, validation, user accounts, background jobs, WebSockets and SQL migrations.",
   "license": "MIT",
   "repository": {

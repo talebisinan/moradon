@@ -38,6 +38,8 @@ main process           starts and watches the workers
 
 All workers listen on the same port, and Linux distributes new connections between them. Requests don't pass through the main process. It doesn't run your code either, so a bug in your app can't crash it.
 
+You will also see one more small process, the guard. A killed main process can't stop a worker that hangs, and that worker would keep the port. The guard waits for this case and then kills the worker.
+
 Clustering has only been tested on Linux.
 
 ## Workers don't share variables
@@ -80,7 +82,7 @@ Send `SIGHUP` to the main process, or call `await server.reload()`. Workers are 
 | A worker crashes, or doesn't respond for 30 seconds | It's replaced. Only its own requests and sockets are lost |
 | New workers fail to start 8 times in a row | The app exits with an error, so that Docker or systemd notices |
 | `SIGTERM` or `SIGINT` | Open requests get 10 seconds to finish, then the app exits. A second signal exits immediately |
-| The main process is killed | The workers exit too |
+| The main process is killed | The workers finish their requests and exit. One that hangs is killed after `stopSeconds` plus 2 seconds, so the port is free again |
 
 ## Several machines
 

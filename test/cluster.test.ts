@@ -311,7 +311,8 @@ describe("in all processes", () => {
     };
     expect(await ask()).toEqual([{ visits: 0 }, { visits: 0 }, { visits: 0 }]);
     await send("/session/end", { method: "POST", headers });
-    await until(async () => (await ask()).every((data) => data === null), 1000);
+    // The reply came once it was so, and not a moment before.
+    expect(await ask()).toEqual([null, null, null]);
   });
 
   test("a session is known, also when many start at once", async () => {
@@ -345,9 +346,9 @@ test("sessions that each process would have for itself are refused", async () =>
 });
 
 describe("the program that serves", () => {
-  const run = (...options: string[]) =>
+  const run = (options: string[] = [], env: Record<string, string> = {}) =>
     Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/cluster-main.ts"), ...options], {
-      env: process.env,
+      env: { ...process.env, ...env },
       stdout: "pipe",
       stderr: "ignore",
     });
@@ -374,6 +375,19 @@ describe("the program that serves", () => {
     await until(() => !processes.some(isAlive));
   });
 
+  test("takes along one that hangs, and leaves no files behind", async () => {
+    const temporary = mkdtempSync(join(folder, "tmp-"));
+    const program = run(["1"], { TMPDIR: temporary, TEST_STOP_SECONDS: "0.1" });
+    const { url, processes } = await readStart(program);
+    fetch(new URL("/hang", url), { method: "POST" }).catch(() => {});
+    await Bun.sleep(100);
+    program.kill("SIGKILL");
+    await program.exited;
+    expect(isAlive(processes[0]!)).toBe(true);
+    await until(() => !isAlive(processes[0]!));
+    await until(() => readdirSync(temporary).length === 0);
+  }, 15_000);
+
   test("reloads on SIGHUP", async () => {
     const program = run();
     const { url, processes } = await readStart(program);
@@ -385,7 +399,7 @@ describe("the program that serves", () => {
   });
 
   test("ends with an error once its app doesn't start any more", async () => {
-    const program = run("1");
+    const program = run(["1"]);
     const { processes } = await readStart(program);
     writeFileSync(versionFile, "broken");
     try {

@@ -14,6 +14,8 @@ export interface RequestSource {
   header(name: string): string | undefined;
   /** The host and port that the client asked for. */
   readonly host?: string | undefined;
+  /** The hosts that proxies were asked for, if there are proxies to trust. */
+  readonly forwardedHosts?: readonly string[] | undefined;
   /** The address of the client. */
   readonly ip?: string | undefined;
   /** Whether this can become a socket. */
@@ -342,6 +344,13 @@ export class HttpRequestSource implements RequestSource {
   get host(): string | undefined {
     const { url } = this.#request;
     return this.header("host") ?? (URL.canParse(url) ? new URL(url).host : undefined);
+  }
+
+  get forwardedHosts(): readonly string[] | undefined {
+    if (this.#proxies === 0) return undefined;
+    return this.header("x-forwarded-host")
+      ?.split(",")
+      .map((host) => host.trim().toLowerCase());
   }
 
   get ip(): string | undefined {

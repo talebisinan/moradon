@@ -28,6 +28,11 @@ export interface SessionStore {
    * must not have it come back.
    */
   update(key: string, session: StoredSession): MaybePromise<void>;
+  /**
+   * Changes the data that is there now, with nobody else in between. Without this, the session is read again right
+   * before it is updated, which another request can still come between.
+   */
+  change?(key: string, change: (data: unknown) => unknown, expiresAt: number): MaybePromise<void>;
   /** Has a session last longer, without changing its data. */
   renew(key: string, expiresAt: number): MaybePromise<void>;
   delete(key: string): MaybePromise<void>;
@@ -48,6 +53,9 @@ export class Session<T> {
   readonly #oldId: string | undefined;
   #id: string | undefined;
   #change: "none" | "renewed" | "updated" | "started" | "ended" = "none";
+  /** What `update` was given functions for since the data was last replaced. */
+  #edits: ((data: T) => T)[] = [];
+  #isReplaced = false;
 
   /** @internal */
   constructor(id?: string, data?: T, needsRenewal = false) {
@@ -69,10 +77,21 @@ export class Session<T> {
     this.#change = "started";
   }
 
-  /** Changes what the session remembers. If two requests do this at once, the later one counts. */
-  update(data: T): void {
+  /**
+   * Changes what the session remembers. With a function such as `(data) => ({ ...data, theme })`, changes of other
+   * requests at the same time are kept: it runs again with the newest data when the session is saved. With a value,
+   * the later request counts.
+   */
+  update(change: T | ((data: T) => T)): void {
     if (this.#id === undefined) throw new Error("there is no session to update");
-    this.#data = data;
+    if (typeof change === "function") {
+      const edit = change as (data: T) => T;
+      this.#data = edit(this.#data as T);
+      this.#edits.push(edit);
+    } else {
+      this.#data = change;
+      this.#isReplaced = true;
+    }
     if (this.#change !== "started") this.#change = "updated";
   }
 
@@ -90,9 +109,17 @@ export class Session<T> {
     if (this.#id === undefined) return null;
     const key = hashSecret(this.#id);
     if (this.#change === "started") await store.create(key, { data: this.#data, expiresAt });
-    else if (this.#change === "updated") await store.update(key, { data: this.#data, expiresAt });
+    else if (this.#change === "updated") await this.#update(store, key, expiresAt);
     else await store.renew(key, expiresAt);
     return this.#id;
+  }
+
+  async #update(store: SessionStore, key: string, expiresAt: number): Promise<void> {
+    if (this.#isReplaced) return store.update(key, { data: this.#data, expiresAt });
+    const change = (data: unknown) => this.#edits.reduce((data, edit) => edit(data), data as T);
+    if (store.change) return store.change(key, change, expiresAt);
+    const stored = await store.get(key);
+    if (stored) await store.update(key, { data: change(stored.data), expiresAt });
   }
 }
 
@@ -153,6 +180,11 @@ export class MemorySessions implements SessionStore {
     if (this.#sessions.has(key)) this.#sessions.set(key, session);
   }
 
+  change(key: string, change: (data: unknown) => unknown, expiresAt: number): void {
+    const session = this.get(key);
+    if (session) this.#sessions.set(key, { data: change(session.data), expiresAt });
+  }
+
   renew(key: string, expiresAt: number): void {
     const session = this.#sessions.get(key);
     if (session) this.#sessions.set(key, { ...session, expiresAt });
@@ -165,9 +197,9 @@ export class MemorySessions implements SessionStore {
 
 export interface SqlSessionsOptions {
   /**
-   * For how many seconds each process may remember a session instead of asking the database again, 0 by default. A
-   * change reaches the other processes a moment later, so a request right after a logout may still get through. If
-   * that message is lost, it takes this long.
+   * For how many seconds each process may remember a session instead of asking the database again, 0 by default. The
+   * reply to a logout waits until the other processes of the same `serve` know of it. Those on other machines,
+   * and all of them with a `PostgresBus`, learn of it a moment later, or after this long if the message is lost.
    */
   readonly cacheSeconds?: number;
   /**
@@ -223,9 +255,14 @@ export class SqlSessions implements SessionStore {
     return row && { data: row.data, expiresAt: Number(row.expires_at) };
   }
 
-  /** Has all processes look for a session again. */
-  #forget(key: string): void {
-    if (this.#changes) this.#database.afterCommit(() => this.#changes!.publish("changed", key));
+  /**
+   * Has all processes look for a session again. This resolves once those of the same `serve` do, so that a reply to
+   * a logout comes when it counts everywhere.
+   */
+  async #forget(key: string): Promise<void> {
+    if (!this.#changes) return;
+    this.#database.afterCommit(() => this.#changes!.publish("changed", key));
+    await this.#changes["~settled"]();
   }
 
   async create(key: string, { data, expiresAt }: StoredSession): Promise<void> {
@@ -240,18 +277,36 @@ export class SqlSessions implements SessionStore {
       (sql) => sql`
         UPDATE moradon_sessions SET data = ${JSON.stringify(data)}, expires_at = ${expiresAt} WHERE id = ${key}`,
     );
-    this.#forget(key);
+    await this.#forget(key);
+  }
+
+  async change(key: string, change: (data: unknown) => unknown, expiresAt: number): Promise<void> {
+    // The row stays locked from reading to writing it. SQLite locks everything by itself.
+    await this.#database.transaction(async () => {
+      const [row] = await this.#table.run((sql) => {
+        const lock = this.#database.adapter === "postgres" ? sql`FOR UPDATE` : sql``;
+        return sql`
+          SELECT data FROM moradon_sessions WHERE id = ${key} AND expires_at > ${Date.now()} ${lock}`;
+      });
+      if (!row) return;
+      const data = JSON.stringify(change(JSON.parse(row.data)));
+      await this.#table.run(
+        (sql) => sql`UPDATE moradon_sessions SET data = ${data}, expires_at = ${expiresAt} WHERE id = ${key}`,
+      );
+    });
+    await this.#forget(key);
   }
 
   async renew(key: string, expiresAt: number): Promise<void> {
     await this.#table.run(
       (sql) => sql`UPDATE moradon_sessions SET expires_at = ${expiresAt} WHERE id = ${key}`,
     );
-    this.#forget(key);
+    // Nobody has to wait for this, since the session is the same.
+    void this.#forget(key);
   }
 
   async delete(key: string): Promise<void> {
     await this.#table.run((sql) => sql`DELETE FROM moradon_sessions WHERE id = ${key}`);
-    this.#forget(key);
+    await this.#forget(key);
   }
 }

@@ -7,8 +7,9 @@ import { loadSharedMemory } from "../serving/load-shared-memory.ts";
 import type { RunningCluster, Served } from "../serving/serve.ts";
 import { DEFAULT_STOP_SECONDS, type ServeSettings } from "../serving/settings.ts";
 import { type FrameHandler, listenFrames } from "./frames.ts";
+import { GuardProcess } from "./guard-process.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
-import { WorkerProcess } from "./worker-process.ts";
+import { EXTRA_STOP_MS, WorkerProcess } from "./worker-process.ts";
 
 export interface ClusterOptions {
   /** How many processes serve the app. By default as many as there are processors. */
@@ -31,6 +32,9 @@ const HEALTHY_MS = 10_000;
 /** How many processes in a row may fail to start, before the supervisor gives up. */
 const MAX_FAILED_STARTS = 8;
 
+/** How long a worker waits at most for the others to handle what it published. One of them may hang. */
+const MAX_SETTLE_MS = 1_000;
+
 /** The place of one worker, whichever process has it. */
 interface Slot {
   worker: WorkerProcess;
@@ -50,6 +54,7 @@ export class Supervisor implements RunningCluster, Served {
   readonly #settings: ServeSettings;
   readonly #stopMs: number;
   readonly #folder: string;
+  readonly #guard: GuardProcess;
   readonly #hub: { stop(force?: boolean): void };
   readonly #sharedMemory: SharedListener | undefined;
   readonly #limits = new MemoryRateLimits();
@@ -81,6 +86,7 @@ export class Supervisor implements RunningCluster, Served {
     this.#settleClosed = { resolve, reject };
     // Only this user can open the folder.
     this.#folder = mkdtempSync(join(tmpdir(), "moradon-"));
+    this.#guard = new GuardProcess({ folder: this.#folder, stopMs: this.#stopMs + EXTRA_STOP_MS });
     this.#hub = listenFrames<ToWorker, FromWorker>(this.#hubPath, (getSocket) => this.#accept(getSocket));
     this.#pings = setInterval(
       () => {
@@ -140,6 +146,7 @@ export class Supervisor implements RunningCluster, Served {
   async #stop(failure?: unknown): Promise<void> {
     clearInterval(this.#pings);
     await Promise.all([...this.#workers.values()].map((worker) => worker.stop(false, this.#stopMs)));
+    this.#guard.stop();
     this.#hub.stop(true);
     this.#sharedMemory?.close();
     rmSync(this.#folder, { recursive: true, force: true });
@@ -151,8 +158,16 @@ export class Supervisor implements RunningCluster, Served {
     if (this.#stopping) throw new Error("the supervisor is stopping");
     const worker = new WorkerProcess(++this.#lastId, this.#hubPath, this.#sharedMemory?.fd);
     this.#workers.set(worker.id, worker);
-    void worker.ended.then(() => this.#workers.delete(worker.id));
+    this.#tellGuard();
+    void worker.ended.then(() => {
+      this.#workers.delete(worker.id);
+      this.#tellGuard();
+    });
     return worker;
+  }
+
+  #tellGuard(): void {
+    this.#guard.watch([...this.#workers.values()].map(({ pid }) => pid));
   }
 
   async #addSlot(): Promise<void> {
@@ -238,6 +253,15 @@ export class Supervisor implements RunningCluster, Served {
           case "pong":
             worker?.answered();
             break;
+          case "synced":
+            worker?.synced(message.id);
+            break;
+          case "settle": {
+            const answer = () => getSocket().control({ type: "settled", id: message.id });
+            const all = Promise.all(others().map((other) => other.sync()));
+            void Promise.race([all, Bun.sleep(MAX_SETTLE_MS)]).then(answer);
+            break;
+          }
           case "hit": {
             const { id, name, key, windowMs } = message;
             getSocket().control({ type: "hits", id, ...this.#limits.hit(name, key, windowMs) });

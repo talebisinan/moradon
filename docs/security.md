@@ -76,6 +76,8 @@ await serve(app, { proxies: 1 });
 
 Don't set this without a proxy. Clients could then send any address in that header and avoid your limits.
 
+With `proxies` set, Moradon also reads `X-Forwarded-Host`. Some proxies replace the `Host` header with an internal name. Old browsers don't say whether a request comes from [your own site](#requests-from-other-sites), so Moradon compares their `Origin` header with the host, and needs the original one. Have such a proxy send `X-Forwarded-Host`, or pass on `Host` unchanged.
+
 ## Security headers
 
 Every response has these headers. The only exception is [pages](static-files.md#pages) of an app that you run with `serve(app)`, because Bun then serves them without Moradon:

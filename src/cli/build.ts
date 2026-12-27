@@ -100,12 +100,13 @@ function entryFor(file: string): string {
   const inFramework = (path: string) => JSON.stringify(relative(FOLDER, join(framework(), path)));
   return `// Made by \`moradon build\`.
 import { fileURLToPath } from "node:url";
-import { HUB_VARIABLE } from ${inFramework("cluster/protocol.ts")};
+import { GUARD_VARIABLE, HUB_VARIABLE } from ${inFramework("cluster/protocol.ts")};
 import { runPacked } from ${inFramework("packed.ts")};
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 runPacked({ root, pages: \`\${root}${PAGES_FOLDER}\` });
-if (process.env[HUB_VARIABLE]) ${load(join(framework(), "cluster/worker.ts"))};
+if (process.env[GUARD_VARIABLE]) ${load(join(framework(), "cluster/guard.ts"))};
+else if (process.env[HUB_VARIABLE]) ${load(join(framework(), "cluster/worker.ts"))};
 else ${load(file)};
 `;
 }

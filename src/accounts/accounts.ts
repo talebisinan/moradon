@@ -136,16 +136,19 @@ export class Accounts implements Resource {
    * out. The account stays the same one, all its logins end, and its owner gets the email that says so. It gives
    * false when there is no such account, and throws a 422 for a password that isn't allowed.
    */
-  setPassword(id: string, password: string): Promise<boolean> {
-    return this.#service.givePassword(id, password);
+  async setPassword(id: string, password: string): Promise<boolean> {
+    const isThere = await this.#service.givePassword(id, password);
+    await this.#service.told();
+    return isThere;
   }
 
   /**
    * Deletes an account with its logins. Tables of the app's own can refer to `moradon_accounts (id)` with
    * `ON DELETE CASCADE` to go with it.
    */
-  delete(id: string): Promise<void> {
-    return this.#service.store.delete(id);
+  async delete(id: string): Promise<void> {
+    await this.#service.store.delete(id);
+    await this.#service.told();
   }
 
   /** Has a user who is logged in type the password again, before something that can't be undone. */

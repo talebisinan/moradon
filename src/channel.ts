@@ -83,6 +83,11 @@ export class Channel<T> {
     this.#deliver(topic, json, options.except);
   }
 
+  /** @internal Resolves once other processes have handled what this one has published, if the bus can tell. */
+  async "~settled"(): Promise<void> {
+    await this.#bus?.settled?.();
+  }
+
   /** Calls the listener for each message of the topic, until the function that this gives is called. */
   subscribe(
     topic: string,

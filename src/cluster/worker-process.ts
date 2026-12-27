@@ -15,7 +15,7 @@ const MAX_START_MS = 60_000;
 const MAX_UNANSWERED = 3;
 
 /** How much longer than a worker's own limit the supervisor waits for it to end. */
-const EXTRA_STOP_MS = 2_000;
+export const EXTRA_STOP_MS = 2_000;
 
 /** One of the processes that serve an app, seen from its supervisor. */
 export class WorkerProcess {
@@ -31,6 +31,8 @@ export class WorkerProcess {
   #isReady = false;
   #unanswered = 0;
   #killedFor: string | undefined;
+  readonly #syncs = new Map<number, () => void>();
+  #lastSync = 0;
 
   constructor(id: number, hubPath: string, sharedMemory: number | undefined) {
     this.id = id;
@@ -46,6 +48,7 @@ export class WorkerProcess {
       clearTimeout(timer);
       const { signalCode, exitCode } = this.#process;
       const how = this.#killedFor ?? (signalCode ? `was ended by ${signalCode}` : `ended with ${exitCode}`);
+      for (const resolve of this.#syncs.values()) resolve();
       reject(new Error(`process ${this.pid} ${how} before it served the app`));
       return how;
     });
@@ -93,6 +96,19 @@ export class WorkerProcess {
     }
     this.#unanswered++;
     this.#socket?.control({ type: "ping" });
+  }
+
+  /** Resolves once it has handled all that was sent to it before, or has ended. */
+  sync(): Promise<void> {
+    if (!this.#isReady || !this.#socket) return Promise.resolve();
+    const id = ++this.#lastSync;
+    this.#socket.control({ type: "sync", id });
+    return new Promise((resolve) => this.#syncs.set(id, resolve));
+  }
+
+  synced(id: number): void {
+    this.#syncs.get(id)?.();
+    this.#syncs.delete(id);
   }
 
   /** Has it finish what is under way, and resolves once it has ended. */

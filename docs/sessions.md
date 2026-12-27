@@ -86,10 +86,21 @@ If you forget the session or `requireUser`, that is a type error.
 | --- | --- |
 | `c.get("session").data` | The stored data, or `undefined` without a session |
 | `.start(data)` | Starts a session. It always gets a new ID, so an attacker can't make a victim use an ID that the attacker knows |
+| `.update((data) => newData)` | Changes the data, and keeps what other requests change at the same time |
 | `.update(data)` | Replaces the data |
 | `.end()` | Deletes the session and its cookie |
 
-Changes are saved after the handler returns. If two requests change the same session at the same time, the later one wins.
+Changes are saved after the handler returns.
+
+### Requests at the same time
+
+A page often sends several requests at once. Each one reads the session when it starts, so if two of them replace the data, the second overwrites what the first has saved. Pass a function to keep both changes:
+
+```ts
+c.get("session").update((data) => ({ ...data, theme: "dark" }));
+```
+
+The function runs twice: right away, so that `data` has the change in this request, and again on the newest data when the session is saved. So it should only compute the new data, and not send an email, for example.
 
 ## Options
 
@@ -105,7 +116,7 @@ The cookie is called `__Host-session`, or `session` with `secure: false`.
 
 - **`new SqlSessions(database)`** saves sessions in SQLite or PostgreSQL. It creates the table `moradon_sessions`. IDs are stored as hashes, so a leaked database can't be used to log in.
 - **`new MemorySessions()`** keeps them in memory, for tests. They are lost on restart, and it can't be used with [several processes](clustering.md), because each would have its own sessions.
-- **Your own**, such as Redis: implement the `SessionStore` interface.
+- **Your own**, such as Redis: implement the `SessionStore` interface. Its `change` method is optional. Without it, `update` with a function reads the session again right before saving, so a change in that short time can still be lost.
 
 ## Save a query per request
 
@@ -115,7 +126,7 @@ By default every request reads the session from the database. To keep it in memo
 new SqlSessions(database, { cacheSeconds: 5 });
 ```
 
-The trade-off is that a logout takes effect later in the other processes of your app. The process that handles the logout tells the others, which takes a moment, and a request in between can still succeed. Processes on other machines aren't told, so there it can take the full 5 seconds. To tell them too, add a [`PostgresBus`](clustering.md#several-machines), which sends messages between machines through PostgreSQL.
+The trade-off is that a logout can take effect later on other machines. The process that handles a logout tells the others and waits for them before it answers, so a request sent after the reply is refused by every process of the same `serve`. The exception is a process that doesn't respond within a second, because a logout shouldn't wait for one that hangs. Processes on other machines aren't told, so there a logout can take the full 5 seconds. To tell them too, add a [`PostgresBus`](clustering.md#several-machines), which sends messages between machines through PostgreSQL. All messages then go through PostgreSQL, also between processes on the same machine, and the reply to a logout doesn't wait for them. So every other process learns of it a moment after the reply.
 
 ## Signed cookies
 

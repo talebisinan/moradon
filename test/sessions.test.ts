@@ -44,6 +44,11 @@ const createApp = (store: SessionStore, options = {}) =>
       if (data) c.get("session").update({ ...data, visits: data.visits + 1 });
       return c.text("");
     })
+    .post("/visit-slowly", async (c) => {
+      c.get("session").update((data) => ({ ...data, visits: data.visits + 1 }));
+      await Bun.sleep(10);
+      return c.text("");
+    })
     .post("/logout", (c) => {
       c.get("session").end();
       return c.text("");
@@ -67,6 +72,17 @@ describe.each(Object.keys(STORES))("sessions in %s", (name) => {
     await send("/visit", cookie);
     expect(await me(cookie)).toEqual({ user: "ada", visits: 1 });
     expect((await send("/logout", cookie)).headers.get("set-cookie")).toContain("Max-Age=0");
+    expect(await me(cookie)).toBeNull();
+  });
+
+  test("keep the changes of requests at the same time", async () => {
+    const cookie = cookieOf(await send("/login", ""));
+    await Promise.all(Array.from({ length: 8 }, () => send("/visit-slowly", cookie)));
+    expect(await me(cookie)).toEqual({ user: "ada", visits: 8 });
+    // One that ended in the meantime stays so.
+    const slow = send("/visit-slowly", cookie);
+    await send("/logout", cookie);
+    await slow;
     expect(await me(cookie)).toBeNull();
   });
 
