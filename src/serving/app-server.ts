@@ -1,5 +1,4 @@
 import { type AnyApp, DEFAULT_REQUEST_SECONDS } from "../app.ts";
-import { connectChannels } from "../channel.ts";
 import { log } from "../log.ts";
 import { then } from "../maybe-promise.ts";
 import { packedApp } from "../packed.ts";
@@ -98,7 +97,7 @@ export class AppServer {
 
   static async #open(app: AnyApp, settings: ServeSettings, team?: Team): Promise<AppServer> {
     // Otherwise the first clients could miss what other processes publish.
-    await connectChannels();
+    await app["~connectChannels"]();
     const pagesFolder = team?.pagesFolder ?? packedApp()?.pages;
     const routes = pagesFolder ? await servePages(app["~pages"], pagesFolder) : app["~pages"];
     const { shm, requestSeconds = DEFAULT_REQUEST_SECONDS } = settings;

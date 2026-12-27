@@ -25,7 +25,7 @@ export function createParts({ database, webhook, ...options }: Parts) {
   // Once a minute for all processes together, however many serve the app.
   jobs.every("check-sites", { minutes: 1 }, ({ signal }) => monitor.checkAll(signal), { attempts: 1 });
 
-  const app = new App().page("/", page).with(database).with(jobs).route("/api", monitorRoutes(monitor, news));
+  const app = new App().page("/", page).with(jobs).route("/api", monitorRoutes(monitor, news));
   return { app, jobs, monitor };
 }
 

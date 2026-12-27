@@ -22,7 +22,6 @@ export function createApp({ database, mailer, origin }: Parts) {
   });
 
   const app = new App()
-    .with(database)
     .with(jobs)
     .docs("/docs", { title: "Room bookings" })
     .route("/account", accounts.routes)

@@ -24,7 +24,6 @@ export function createApp({ database, mailer, jobs = new Jobs({ database }) }: P
   });
 
   return new App()
-    .with(database)
     .with(jobs)
     .route("/products", productRoutes(products))
     .route("/orders", orderRoutes(orders))

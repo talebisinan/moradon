@@ -16,13 +16,12 @@ export interface Parts {
 
 export function createApp({ database, jobs, mailer, bus, origin }: Parts) {
   const accounts = new Accounts({ database, jobs, mailer, origin, appName: "my-app" });
-  const written = new Channel<Note>("notes", bus && { bus });
+  const written = new Channel<Note>("notes");
   const notes = new Notes(new SqlNotes(database), (note) => written.publish(note.ownerId, note));
 
   // Anyone can see the list of routes, and sign up there. After `accounts.required`, only those with a login could.
   return new App()
-    .with(database)
-    .with(bus)
+    .with(bus) // for all channels
     .with(jobs)
     .get("/health", async (c) => {
       await database.sql`SELECT 1`;

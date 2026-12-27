@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { currentDetails, withDetails } from "./current.ts";
 import { isDeveloping } from "./developing.ts";
 
 const LEVELS = ["debug", "info", "warn", "error"] as const;
@@ -30,11 +30,9 @@ const COLORS: Record<LogLevel, string> = {
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
 
-const context = new AsyncLocalStorage<LogDetails>();
-
 /** Runs a function, in which each message has these details too, whoever writes it. */
 export function withLogDetails<T>(details: LogDetails, task: () => T): T {
-  return context.run({ ...context.getStore(), ...details }, task);
+  return withDetails(details, task);
 }
 
 /** `LOG_LEVEL` says from which level on messages are written. In tests that is `warn` by default. */
@@ -80,7 +78,7 @@ class ConsoleLog implements Log {
   #write(level: LogLevel, message: string, more: LogDetails | Error = {}): void {
     if (LEVELS.indexOf(level) < minLevel()) return;
     const own = more instanceof Error ? { error: more } : more;
-    const details = { ...context.getStore(), ...this.#details, ...own };
+    const details = { ...currentDetails(), ...this.#details, ...own };
     const text = isText();
     const line = text ? toText(level, message, details) : toJson(level, message, details);
     if (level === "warn" || level === "error") {

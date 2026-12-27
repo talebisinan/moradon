@@ -21,6 +21,7 @@ export { Database, type DatabaseOptions, isDuplicate } from "./database/database
 export type { Query as Statement, Rows, Sql, SqlValues } from "./database/query.ts";
 export type { DocsInfo } from "./docs/open-api.ts";
 export { HttpError, type InputIssue, InvalidInputError } from "./errors.ts";
+export { fetch } from "./fetch.ts";
 export { type FilesOptions, files } from "./files.ts";
 export { GiveUpError } from "./jobs/give-up-error.ts";
 export type { FailedJob } from "./jobs/job-store.ts";

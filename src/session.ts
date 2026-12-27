@@ -170,7 +170,10 @@ export interface SqlSessionsOptions {
    * that message is lost, it takes this long.
    */
   readonly cacheSeconds?: number;
-  /** Tells processes on other machines of changes. Without it, they only notice after `cacheSeconds`. */
+  /**
+   * Tells processes on other machines of changes, by default the one of `app.with(bus)`. Without any, they only
+   * notice after `cacheSeconds`.
+   */
   readonly bus?: Bus;
 }
 
@@ -204,6 +207,7 @@ export class SqlSessions implements SessionStore {
   async get(key: string): Promise<StoredSession | undefined> {
     // What a transaction sees may never count for others.
     const isCached = this.#cache.isOn && !this.#database.isInTransaction;
+    this.#changes?.["~settle"]();
     const row = await (isCached ? this.#cache.get(key, () => this.#find(key)) : this.#find(key));
     return row && row.expiresAt > Date.now()
       ? { data: JSON.parse(row.data), expiresAt: row.expiresAt }

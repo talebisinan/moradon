@@ -18,8 +18,8 @@ export function createApp(database: Database, links = new Links(database)) {
   // Making links is limited, following them isn't. So these routes are an app of their own.
   const admin = new App()
     .use(rateLimit({ name: "links", limit: 20, windowSeconds: 60 }))
-    .post("/", { json: NewLink, docs: { summary: "Shorten an address" } }, async (c) => {
-      const { url, days } = c.req.valid("json");
+    .post("/", { json: NewLink, docs: { summary: "Shorten an address" } }, async (c, { json }) => {
+      const { url, days } = json;
       return c.json(await links.shorten(url, days), 201);
     })
     .get("/:code", { docs: { summary: "See how often a link was followed" } }, async (c) => {
@@ -28,7 +28,6 @@ export function createApp(database: Database, links = new Links(database)) {
     });
 
   return new App()
-    .with(database)
     .with(jobs)
     .docs("/docs", { title: "Links" })
     .route("/links", admin)

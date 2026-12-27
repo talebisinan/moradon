@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SQL } from "bun";
 import { App, Database, isDuplicate, serve } from "../src/index.ts";
 
 /** Such as `postgres://user@localhost/test`. Without it, PostgreSQL isn't tested. */
@@ -343,4 +344,22 @@ test("an app starts what it needs in order, and stops it in the opposite one", a
   const broken = new App().with(shared).with({ start: fail });
   await expect(serve(broken, { port: 0, signals: false })).rejects.toBe(FAILURE);
   expect(log).toEqual(["start a", "stop a"]);
+});
+
+test("only a connection to PostgreSQL can be shared", async () => {
+  await using sqlite = new SQL("sqlite://:memory:");
+  expect(() => new Database(sqlite)).toThrow("PostgreSQL");
+});
+
+test.skipIf(!POSTGRES_URL)("a connection of the app can be shared, and stays open", async () => {
+  await using own = new SQL(POSTGRES_URL!, { max: 2 });
+  await own.unsafe(`DROP TABLE IF EXISTS ${TABLES}`);
+  const database = new Database(own, { migrations: writeMigrations({ "001_users.sql": USERS }) });
+  expect(database.connection).toBe(own);
+  await database.transaction(async () => {
+    await database.sql`INSERT INTO moradon_test_users ${database.sql({ id: 1, name: "Ada" })}`;
+  });
+  await database.stop();
+  await expect(database.start()).rejects.toThrow("closed");
+  expect([...(await own`SELECT name FROM moradon_test_users`)]).toEqual([{ name: "Ada" }]);
 });

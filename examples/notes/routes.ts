@@ -8,11 +8,9 @@ const NewNote = z.object({ text: z.string().min(1) });
 
 export const noteRoutes = (notes: Notes) =>
   new App()
-    .onError((error, c) => {
-      if (error instanceof NoteNotFound) return c.json({ error: error.message }, 404);
-    })
+    .onError(NoteNotFound, 404)
     .get("/notes", (c) => c.json(notes.all()))
-    .get("/notes/:id", { param: Id }, (c) => c.json(notes.read(c.req.valid("param").id)))
-    .post("/notes", { json: NewNote }, (c) => c.json(notes.write(c.req.valid("json").text), 201));
+    .get("/notes/:id", { param: Id }, (c, { param }) => c.json(notes.read(param.id)))
+    .post("/notes", { json: NewNote }, (c, { json }) => c.json(notes.write(json.text), 201));
 
 export type NotesApp = ReturnType<typeof noteRoutes>;

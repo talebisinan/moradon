@@ -1,6 +1,6 @@
 /** Tells another service about a change, with a signature that it can check. */
 import { createHmac } from "node:crypto";
-import { GiveUpError, type Jobs } from "moradon";
+import { fetch, GiveUpError, type Jobs } from "moradon";
 import type { Check } from "./monitor.ts";
 
 export interface Webhook {
@@ -14,13 +14,12 @@ export const signatureOf = (body: string, secret: string) =>
   createHmac("sha256", secret).update(body).digest("hex");
 
 export const alertJob = (jobs: Jobs, { url, secret }: Webhook) =>
-  jobs.define("alert", async (check: Check, { id, signal }) => {
+  jobs.define("alert", async (check: Check, { id }) => {
     const body = JSON.stringify({ id, ...check });
     const reply = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json", "x-signature": signatureOf(body, secret) },
       body,
-      signal,
     });
     if (reply.ok) return;
     const problem = `the webhook answered ${reply.status}`;

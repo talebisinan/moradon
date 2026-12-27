@@ -45,6 +45,9 @@ const MIGRATION_LOCK = 4_825_102_117;
  * A SQLite or PostgreSQL database: `new Database("sqlite://app.db")`, or `postgres://…`. It connects for the
  * first statement, or before the app takes requests with `app.with(database)`, which also closes it at the end.
  *
+ * It also takes a `Bun.SQL` for PostgreSQL that your app has already, such as for an ORM. That one stays yours to
+ * close.
+ *
  * With SQLite, statements that other processes are in the way of wait for up to 5 seconds. Foreign keys are
  * checked, which SQLite doesn't do by itself.
  */
@@ -60,6 +63,8 @@ export class Database implements Resource {
   readonly #sqlite: SqliteConnection | undefined;
   /** For SQLite, there is one only once someone asks for it. */
   #connection: SQL | undefined;
+  /** Whether the connection is someone else's, who also closes it. */
+  readonly #isBorrowed: boolean = false;
   readonly #root: PostgresScope | SqliteScope;
   readonly #current = new AsyncLocalStorage<Transaction>();
   readonly #options: DatabaseOptions;
@@ -70,7 +75,23 @@ export class Database implements Resource {
   #isOpen = false;
   #isClosed = false;
 
-  constructor(url: string, options: DatabaseOptions = {}) {
+  constructor(from: string | SQL, options: DatabaseOptions = {}) {
+    this.#options = options;
+    if (typeof from !== "string") {
+      if (from.options.adapter !== "postgres") {
+        throw new TypeError(
+          "only a connection to PostgreSQL can be shared, so give the URL of any other database",
+        );
+      }
+      this.isShared = true;
+      this.#url = "";
+      this.#isBorrowed = true;
+      this.#connection = from;
+      this.#root = new PostgresScope(from);
+      this.sql = this.#createSql(from);
+      return;
+    }
+    const url = from;
     const { maxConnections = 10 } = options;
     const match = URLS.exec(url);
     // The URL may have a password, so the error doesn't repeat it.
@@ -79,18 +100,19 @@ export class Database implements Resource {
     this.isShared = !isSqlite || !IN_MEMORY.test(file);
     if (isSqlite && this.isShared) mkdirSync(dirname(file), { recursive: true });
     this.#url = url;
-    this.#options = options;
-    let tag: Bun.SQL;
     if (isSqlite) {
       this.#sqlite = new SqliteConnection(this.isShared ? file : ":memory:", /[?&]mode=ro\b/.test(url));
       this.#root = new SqliteScope(this.#sqlite);
-      tag = this.#sqlite.sql;
+      this.sql = this.#createSql(this.#sqlite.sql);
     } else {
       this.#connection = new SQL(url, { max: maxConnections });
       this.#root = new PostgresScope(this.#connection);
-      tag = this.#connection;
+      this.sql = this.#createSql(this.#connection);
     }
-    this.sql = createSql(tag, async (build) => {
+  }
+
+  #createSql(tag: Bun.SQL): Sql {
+    return createSql(tag, async (build) => {
       if (!this.#isOpen && !this.isInTransaction) await this.start();
       return this.#scope.run(build);
     });
@@ -185,7 +207,7 @@ export class Database implements Resource {
     this.#isOpen = false;
     while (this.#underWay.size > 0) await Promise.allSettled(this.#underWay);
     this.#sqlite?.close();
-    await this.#connection?.end();
+    if (!this.#isBorrowed) await this.#connection?.end();
   }
 
   [Symbol.asyncDispose](): Promise<void> {

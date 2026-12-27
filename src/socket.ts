@@ -1,6 +1,8 @@
 import type { Channel, Subscriber } from "./channel.ts";
 import type { Context } from "./context.ts";
+import { withHome } from "./current.ts";
 import { HttpError } from "./errors.ts";
+import type { Home } from "./home.ts";
 import { log } from "./log.ts";
 import { type MaybePromise, then } from "./maybe-promise.ts";
 import { isAllowedOrigin, type Origins } from "./origin.ts";
@@ -106,6 +108,8 @@ export interface SocketState {
   readonly receive: Schema | undefined;
   /** Where to note the socket while it is open. */
   clients?: Set<Client>;
+  /** The app that it belongs to. */
+  home?: Home | undefined;
   socket?: Socket;
 }
 
@@ -151,18 +155,19 @@ export const socketHandler: Bun.WebSocketHandler<SocketState> = {
     raw.data.socket = socket;
     raw.data.clients?.add(socket);
     const { events } = raw.data;
-    if (events.open) guard(events, socket, () => events.open!(socket));
+    if (events.open) guard(events, socket, () => withHome(raw.data.home, () => events.open!(socket)));
   },
 
   message(raw, data) {
     const { events, receive } = raw.data;
     const socket = raw.data.socket!;
-    guard(events, socket, () => {
+    const receiveIt = () => {
       if (typeof data !== "string") return events.binary?.(socket, new Uint8Array(data));
       const message = parse(data);
       if (!receive) return events.message?.(socket, message);
       return then(validate("message", receive, message), (message) => events.message?.(socket, message));
-    });
+    };
+    guard(events, socket, () => withHome(raw.data.home, receiveIt));
   },
 
   close(raw, code, reason) {
@@ -170,7 +175,9 @@ export const socketHandler: Bun.WebSocketHandler<SocketState> = {
     const socket = raw.data.socket!;
     raw.data.clients?.delete(socket);
     socket["~leaveAll"]();
-    if (events.close) guard(events, socket, () => events.close!(socket, code, reason));
+    if (events.close) {
+      guard(events, socket, () => withHome(raw.data.home, () => events.close!(socket, code, reason)));
+    }
   },
 };
 

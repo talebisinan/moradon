@@ -15,20 +15,18 @@ const Period = z.object({ roomId: z.string(), from: Time, to: Time });
 
 export const bookingRoutes = (bookings: Bookings) =>
   new App<{ user: User }>()
-    .onError((error, c) => {
-      if (error instanceof RoomNotFound) return c.json({ error: error.message }, 404);
-      if (error instanceof BookingNotFound) return c.json({ error: error.message }, 404);
-      if (error instanceof NotYours) return c.json({ error: error.message }, 403);
-      if (error instanceof RoomTaken) return c.json({ error: error.message }, 409);
-    })
-    .get("/", { query: Period, docs: { summary: "List the bookings of a room" } }, async (c) => {
-      const { roomId, from, to } = c.req.valid("query");
+    .onError(RoomNotFound, 404)
+    .onError(BookingNotFound, 404)
+    .onError(NotYours, 403)
+    .onError(RoomTaken, 409)
+    .get("/", { query: Period, docs: { summary: "List the bookings of a room" } }, async (c, { query }) => {
+      const { roomId, from, to } = query;
       const found = await bookings.list(roomId, new Date(from), new Date(to));
       // Everyone sees when the room is taken, but not by whom.
       return c.json(found.map(({ id, title, startsAt, endsAt }) => ({ id, title, startsAt, endsAt })));
     })
-    .post("/", { json: NewBooking, docs: { summary: "Book a room" } }, async (c) => {
-      const { roomId, title, startsAt, endsAt } = c.req.valid("json");
+    .post("/", { json: NewBooking, docs: { summary: "Book a room" } }, async (c, { json }) => {
+      const { roomId, title, startsAt, endsAt } = json;
       const wanted = { roomId, title, startsAt: new Date(startsAt), endsAt: new Date(endsAt) };
       return c.json(await bookings.book(wanted, c.get("user")), 201);
     })

@@ -131,7 +131,7 @@ export class RequestReader<Param extends string = string, Inputs = {}> {
     return this.#query;
   }
 
-  /** What the route's schema made of an input. */
+  /** What the route's schema made of an input. The handler also gets it as its second argument. */
   valid<K extends keyof Inputs & InputSource>(source: K): Inputs[K] {
     return this.#valid?.[source] as Inputs[K];
   }
@@ -188,6 +188,12 @@ export class RequestReader<Param extends string = string, Inputs = {}> {
         throw new HttpError(400, "the body is no JSON", { cause });
       }
     });
+  }
+
+  /** @internal All that schemas have checked. */
+  get "~inputs"(): Partial<Record<InputSource, unknown>> {
+    this.#valid ??= {};
+    return this.#valid;
   }
 
   /** @internal */

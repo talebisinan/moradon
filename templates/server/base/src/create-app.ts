@@ -5,7 +5,7 @@ import { noteRoutes } from "./notes/routes.ts";
 import { SqlNotes } from "./notes/sql-notes.ts";
 
 export function createApp(database: Database, bus?: PostgresBus) {
-  const written = new Channel<Note>("notes", bus && { bus });
+  const written = new Channel<Note>("notes");
   const notes = new Notes(new SqlNotes(database), (note) => written.publish("written", note));
 
   return new App()

@@ -46,7 +46,10 @@ export interface AccountsOptions {
    * still get through. If that message is lost, it takes this long.
    */
   readonly cacheSeconds?: number;
-  /** Tells processes on other machines of logouts. Without it, they only notice after `cacheSeconds`. */
+  /**
+   * Tells processes on other machines of logouts, by default the one of `app.with(bus)`. Without any, they only
+   * notice after `cacheSeconds`.
+   */
   readonly bus?: Bus;
 }
 
@@ -57,6 +60,7 @@ type AnyContext = Context<any, any, any>;
  * routes that need a login: `c.get("user")` then is who sent the request.
  */
 export class Accounts implements Resource {
+  readonly uses: readonly Resource[];
   /**
    * Has `c.get("user")` say who sent the request, and refuses it with a 401 if nobody is logged in. Sockets and
    * events that start after this end when the login does.
@@ -80,6 +84,7 @@ export class Accounts implements Resource {
       "set-password": pages.setPassword ?? "/set-password",
       "change-email": pages.confirmEmail ?? "/confirm-email",
     };
+    this.uses = [options.database];
     this.#service = new AccountService({
       database: options.database,
       mailer: options.mailer,

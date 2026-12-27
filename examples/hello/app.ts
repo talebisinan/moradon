@@ -5,7 +5,4 @@ const Greeting = z.object({ name: z.string().min(1) });
 
 export default new App()
   .get("/", (c) => c.text("Hello!"))
-  .post("/greetings", { json: Greeting }, (c) => {
-    const { name } = c.req.valid("json");
-    return c.json({ message: `Hello, ${name}!` }, 201);
-  });
+  .post("/greetings", { json: Greeting }, (c, { json }) => c.json({ message: `Hello, ${json.name}!` }, 201));

@@ -77,18 +77,19 @@ export class AccountService {
   readonly #cleanUps = new CleanUpSchedule(CLEAN_UP_MS);
   /** Logins by the hash of their secret. */
   readonly #logins: ShortCache<Login>;
+  /** Says whose logins have changed. */
+  readonly #changes: Channel<string> | undefined;
 
   constructor(options: AccountServiceOptions) {
     this.#options = options;
     this.#logins = new ShortCache(options.cacheSeconds);
-    let changes: Channel<string> | undefined;
     if (this.#logins.isOn) {
-      changes = new Channel("moradon/accounts", options.bus ? { bus: options.bus } : {});
-      changes.subscribe("changed", (id) => this.#logins.deleteWhere(({ user }) => user.id === id), {
+      this.#changes = new Channel("moradon/accounts", options.bus ? { bus: options.bus } : {});
+      this.#changes.subscribe("changed", (id) => this.#logins.deleteWhere(({ user }) => user.id === id), {
         onMissed: () => this.#logins.clear(),
       });
     }
-    this.store = new AccountStore(options.database, (id) => changes?.publish("changed", id));
+    this.store = new AccountStore(options.database, (id) => this.#changes?.publish("changed", id));
     this.#attempts = new Attempts(options.rateLimits);
     this.#messages = options.jobs?.define("moradon/accounts/email", (message: Message) =>
       this.#deliver(message),
@@ -179,6 +180,7 @@ export class AccountService {
     const find = () => this.store.findLogin(id, now);
     // What a transaction sees may never count for others.
     const isCached = this.#logins.isOn && !this.#options.database.isInTransaction;
+    this.#changes?.["~settle"]();
     const login = await (isCached ? this.#logins.get(id, find) : find());
     if (!login || login.expiresAt <= now) return undefined;
     const wasRenewed = now - login.lastSeenAt >= TOUCH_MS;

@@ -10,8 +10,8 @@ const Login = z.object({ name: z.string().trim().min(1).max(30) });
 
 export const loginRoutes = new App<{ session: Session<Visitor> }>()
   .get("/me", (c) => c.json(c.get("session").data ?? null))
-  .post("/login", { json: Login }, (c) => {
-    c.get("session").start(c.req.valid("json"));
+  .post("/login", { json: Login }, (c, { json }) => {
+    c.get("session").start(json);
     return c.body(null, 204);
   })
   .post("/logout", (c) => {

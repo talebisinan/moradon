@@ -1,6 +1,7 @@
 import type { Bus } from "../bus.ts";
 import { Channel } from "../channel.ts";
 import { CleanUpSchedule } from "../clean-up-schedule.ts";
+import { withWork } from "../current.ts";
 import type { Database } from "../database/database.ts";
 import { log, withLogDetails } from "../log.ts";
 import type { MaybePromise } from "../maybe-promise.ts";
@@ -42,7 +43,7 @@ export interface JobsOptions {
   readonly concurrency?: number;
   /**
    * Tells programs that weren't started by the same `serve` of new jobs when this one is busy, such as those on
-   * other machines. Without it they look once a second.
+   * other machines. By default that is the one of `app.with(bus)`. Without any, they look once a second.
    */
   readonly bus?: Bus;
 }
@@ -67,7 +68,10 @@ export interface JobRun {
   readonly id: string;
   /** 1 for the first time. */
   readonly attempt: number;
-  /** Aborts when the time is up or the app stops. Pass it on to what may take long. */
+  /**
+   * Aborts when the time is up or the app stops. Moradon's `fetch` and `Threads` go by it already, so pass it on
+   * only to what else may take long.
+   */
   readonly signal: AbortSignal;
 }
 
@@ -109,6 +113,7 @@ class LostError extends Error {
  * tried again if it fails, and also if its process dies. So it may run twice, and has to be fine with that.
  */
 export class Jobs implements Resource {
+  readonly uses: readonly Resource[];
   readonly #database: Database;
   readonly #store: JobStore;
   readonly #concurrency: number;
@@ -131,6 +136,7 @@ export class Jobs implements Resource {
 
   constructor({ database, concurrency = DEFAULT_CONCURRENCY, bus }: JobsOptions) {
     this.#news = new Channel("moradon/jobs", bus ? { bus } : {});
+    this.uses = [database];
     this.#database = database;
     this.#store = new JobStore(database);
     this.#concurrency = concurrency;
@@ -316,7 +322,10 @@ export class Jobs implements Resource {
       const aborted = new Promise<never>((_, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
-      await Promise.race([(async () => run(input, { id, attempt, signal }))(), aborted]);
+      await Promise.race([
+        withWork(abort, undefined, async (input, about) => run(input, about), input, { id, attempt, signal }),
+        aborted,
+      ]);
     } catch (error) {
       return await this.#handleFailure(job, claim, signal.aborted ? signal.reason : error, attempts);
     } finally {

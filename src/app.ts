@@ -1,8 +1,11 @@
+import { connectChannels } from "./channel.ts";
 import { Context } from "./context.ts";
+import { withHome, withWork } from "./current.ts";
 import { isDeveloping } from "./developing.ts";
 import type { DocsInfo } from "./docs/open-api.ts";
 import { docsRoutes } from "./docs/routes.ts";
 import { HttpError, type InputIssue, InvalidInputError } from "./errors.ts";
+import { closeHome, type Home, openHome, tick } from "./home.ts";
 import { isJson } from "./json.ts";
 import { log } from "./log.ts";
 import { type MaybePromise, then } from "./maybe-promise.ts";
@@ -60,6 +63,7 @@ export type Routes = Record<string, Endpoint>;
 
 export type Handler<Vars, P extends string, Inputs, R extends Reply> = (
   c: Context<Vars, ParamsOf<P>, Inputs>,
+  inputs: Inputs,
 ) => MaybePromise<R>;
 
 /** Answers for an error, or returns nothing to leave it to the app around this one. */
@@ -69,8 +73,15 @@ type AnyContext = Context<any, any, any>;
 type AnyMiddleware = Middleware<any>;
 export type AnyApp = App<any, any, any>;
 type AnyHandler = (c: AnyContext) => MaybePromise<Reply>;
+type AnyRouteHandler = Handler<any, any, any, Reply>;
 
-/** Adds a route for one method. Schemas check the input first, and `c.req.valid` gives what they made of it. */
+/** A class of errors, such as `OrderNotFound`. */
+type ErrorClass = abstract new (...args: any[]) => Error;
+
+/**
+ * Adds a route for one method. Schemas check the input first, and the handler gets what they made of it:
+ * `.post("/users", { json: NewUser }, (c, { json }) => c.json(users.add(json), 201))`.
+ */
 interface AddRoute<M extends Method, Vars, R extends Routes, Needs> {
   <P extends Path, A extends Reply>(
     path: P,
@@ -140,6 +151,7 @@ export interface Mountable<Needs, R extends Routes> {
 
 /** What an app decides for the routes in it, and in the apps that are mounted in it. */
 interface Scope {
+  /** Goes by the statuses first, and then asks the app's own handler. */
   onError?: ErrorHandler;
   notFound?: AnyHandler;
 }
@@ -210,6 +222,9 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   readonly #mountedFallbacks: Stack[] = [];
   readonly #layers: Layer[] = [];
   readonly #scope: Scope = {};
+  /** The statuses of errors, by the prototypes of their classes. */
+  readonly #statuses = new Map<object, number>();
+  #errorHandler: ErrorHandler | undefined;
   readonly #pages: Record<string, Bun.HTMLBundle> = {};
   /** What starts in this order, and stops in the opposite one. */
   readonly #resources = new Set<Resource>();
@@ -218,6 +233,10 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   /** Why nothing can be added any more. */
   #frozen: string | undefined;
   #routers: Routers | undefined;
+  /** Only there while the app is served, by this many servers. */
+  #home: Home | undefined;
+  #servers = 0;
+  readonly #madeAt = tick();
 
   readonly get = this.#adder("GET");
   readonly post = this.#adder("POST");
@@ -319,12 +338,15 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
 
   /**
    * Has `serve` start something before the app takes requests, and stop it once all are answered, such as a
-   * `Database`. What was added last stops first. Adding the same one again does nothing, and neither does `undefined`, for
-   * what an app only has at times.
+   * `Database`. That also adds what it `uses`, such as the database of jobs. What was added last stops first. Adding
+   * the same one again does nothing, and neither does `undefined`, for what an app only has at times.
    */
   with(resource: Resource | undefined): this {
     this.#checkOpen();
-    if (resource) this.#resources.add(resource);
+    // What is there already isn't gone through again, so that two that use each other come to an end.
+    if (!resource || this.#resources.has(resource)) return this;
+    for (const used of resource.uses ?? []) this.with(used);
+    this.#resources.add(resource);
     return this;
   }
 
@@ -333,10 +355,26 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
     return this.with({ stop: handler });
   }
 
-  /** Answers for errors of the routes and middleware in this app. */
-  onError(handler: ErrorHandler): this {
+  /**
+   * Answers for errors of the routes and middleware in this app. With a class, it says what status its errors have,
+   * and clients get their message: `.onError(OrderNotFound, 404)`. Of several classes that fit, the most specific
+   * one counts. A function is asked for what no class fits, and can leave an error to the app around this one.
+   */
+  onError(type: ErrorClass, status: number): this;
+  onError(handler: ErrorHandler): this;
+  onError(...args: [ErrorHandler] | [ErrorClass, number]): this {
     this.#checkOpen();
-    this.#scope.onError = handler;
+    if (args.length === 1) [this.#errorHandler] = args;
+    else {
+      const [type, status] = args;
+      if (this.#statuses.has(type.prototype)) throw new TypeError(`${type.name} has a status already`);
+      if (!Number.isInteger(status) || status < 400 || status > 599) {
+        throw new RangeError(`the status of an error is from 400 to 599, not ${status}`);
+      }
+      this.#statuses.set(type.prototype, status);
+    }
+    this.#scope.onError ??= (error, c) =>
+      answerByStatus(error, c, this.#statuses) ?? this.#errorHandler?.(error, c);
     return this;
   }
 
@@ -365,7 +403,7 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
           : this.#find(source.method, url, start, end);
       if (value.refusal) return this.#refuseUnseen(value.refusal, source);
       const c: AnyContext = new Context(new RequestReader(source, names, values));
-      const reply = answer(value, c);
+      const reply = withWork(c, this.#home, answer, value, c);
       if (!(reply instanceof Promise)) return this.#respond(reply, request, server);
       const finish = (reply: Reply) => this.#respond(reply, request, server);
       return c["~timeLimit"].guard(reply, requestMs, new Late(c, value.scopes, finish));
@@ -383,7 +421,7 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
     if (reply instanceof EventsReply) this.#keep(reply);
     if (!(reply instanceof UpgradeReply)) return reply["~toSecureResponse"]();
     // The same object, since what watches the reply finds the socket in it.
-    const data = Object.assign(reply.state, { clients: this.#clients });
+    const data = Object.assign(reply.state, { clients: this.#clients, home: this.#home });
     if (server!.upgrade(request, { data, headers: reply.headers })) return undefined;
     return new Response("this is no valid request for a WebSocket", { status: 400 });
   }
@@ -403,7 +441,7 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
     const { method, path } = source;
     const { value, names, values } = this.#find(method, path, 0, path.length);
     const c: AnyContext = new Context(new RequestReader(source, names, values));
-    const reply = answer(value, c);
+    const reply = withWork(c, this.#home, answer, value, c);
     if (!(reply instanceof Promise)) return reply;
     return c["~timeLimit"].guard(reply, requestMs, new Late(c, value.scopes, (reply) => reply));
   }
@@ -430,20 +468,39 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   async "~start"(): Promise<void> {
     this.#frozen ??= "it is being served";
     const started: Resource[] = [];
+    // Before anything starts, since that may listen to channels.
+    this.#home ??= openHome([...this.#resources].find(({ channelBus }) => channelBus)?.channelBus);
+    this.#servers++;
     try {
       for (const resource of this.#resources) {
         started.push(resource);
-        await resource.start?.();
+        await withHome(this.#home, () => resource.start?.());
       }
     } catch (error) {
       await stopAll(started).catch((another) => log.error("something didn't stop", { error: another }));
+      this.#leaveHome();
       throw error;
     }
   }
 
   /** @internal */
-  "~stop"(): Promise<void> {
-    return stopAll([...this.#resources]);
+  async "~stop"(): Promise<void> {
+    try {
+      await stopAll([...this.#resources]);
+    } finally {
+      this.#leaveHome();
+    }
+  }
+
+  /** @internal Has the channels get what other processes publish. */
+  "~connectChannels"(): Promise<void> {
+    return connectChannels(this.#home!, this.#madeAt);
+  }
+
+  #leaveHome(): void {
+    if (--this.#servers > 0 || !this.#home) return;
+    closeHome(this.#home);
+    this.#home = undefined;
   }
 
   #keep({ events }: EventsReply): void {
@@ -452,7 +509,7 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
   }
 
   #adder<M extends Method>(method: M): AddRoute<M, Vars, R, Needs> {
-    const add = (path: string, ...rest: [AnyHandler] | [RouteOptions, AnyHandler]) => {
+    const add = (path: string, ...rest: [AnyHandler] | [RouteOptions, AnyRouteHandler]) => {
       const [options, handler] = rest.length === 1 ? [{}, rest[0]] : rest;
       return this.#addRoute(method, path, options, handler);
     };
@@ -463,7 +520,7 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
     method: Method,
     path: string,
     { docs = {}, ...schemas }: RouteOptions,
-    handler: AnyHandler,
+    handler: AnyRouteHandler,
     socket?: SocketOptions,
   ): this {
     this.#checkOpen();
@@ -474,7 +531,10 @@ export class App<Vars = {}, R extends Routes = {}, Needs = Vars> implements Moun
       schemas,
       docs,
       socket,
-      handler,
+      // Most routes have no schema, and need no further call.
+      handler: Object.values(schemas).some(Boolean)
+        ? (c) => handler(c, c.req["~inputs"])
+        : (handler as AnyHandler),
       layers: [...this.#layers],
       scopes: [this.#scope],
     });
@@ -776,8 +836,33 @@ async function stopAll(resources: readonly Resource[]): Promise<void> {
   if (errors.length > 0) throw errors.length === 1 ? errors[0] : new AggregateError(errors);
 }
 
+/** Answers an error whose class, or one that it extends, has a status. */
+function answerByStatus(
+  error: unknown,
+  c: AnyContext,
+  statuses: ReadonlyMap<object, number>,
+): Reply | undefined {
+  if (statuses.size === 0 || !(error instanceof Error)) return undefined;
+  for (let type = Object.getPrototypeOf(error); type; type = Object.getPrototypeOf(type)) {
+    const status = statuses.get(type);
+    if (status === undefined) continue;
+    // Those are the fault of the server, so somebody should hear of them.
+    if (status >= 500) log.error("a request failed", { method: c.req.method, path: c.req.path, error });
+    return c.json({ error: error.message }, status);
+  }
+  return undefined;
+}
+
+/** What the log has for a request whose client didn't wait for the reply. Proxies such as nginx use it too. */
+const CLIENT_GONE = 499;
+
 function answerByDefault(error: unknown, c: AnyContext): Reply {
   if (!(error instanceof HttpError)) {
+    if (c.signal.aborted && error === c.signal.reason) {
+      // Nobody gets this reply. If the time was up, that is in the log already.
+      log.debug("a request was called off", { method: c.req.method, path: c.req.path });
+      return c.body(null, CLIENT_GONE);
+    }
     log.error("a request failed", { method: c.req.method, path: c.req.path, error });
     // While developing, whoever sees the answer is who needs to know.
     const detail = isDeveloping() && error instanceof Error ? { detail: Bun.inspect(error) } : {};

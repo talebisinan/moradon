@@ -44,8 +44,8 @@ export class Context<Vars = {}, Param extends string = string, Inputs = {}> {
   }
 
   /**
-   * Aborts when the client has gone, or when the request takes too long. Pass it on to what may take a while,
-   * such as `fetch(url, { signal: c.signal })`, so that nothing goes on in vain.
+   * Aborts when the client has gone, or when the request takes too long. Moradon's `fetch` and `Threads` go by it
+   * already. Pass it on to what else may take a while, so that nothing goes on in vain.
    */
   get signal(): AbortSignal {
     return this["~timeLimit"].signal;

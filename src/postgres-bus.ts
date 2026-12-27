@@ -32,14 +32,16 @@ export interface PostgresBusOptions {
 
 /**
  * Carries the messages of channels through PostgreSQL, to processes on any machine:
- * `new Channel("rooms", { bus: new PostgresBus(database) })`. Add it by `app.with(bus)` after the database, so
- * that it closes first.
+ * `app.with(new PostgresBus(database))`. All channels of the app use it then, also those of jobs and accounts.
+ * Outside of an app, or for a single channel, there is `new Channel("rooms", { bus })`.
  *
  * Messages that are too large for a notification go through a table `moradon_messages`, which this makes. While the
  * database can't be reached messages wait, up to a limit. Where some are lost all the same, the numbers of the
  * batches show it, and the channels are told.
  */
 export class PostgresBus implements Bus, Resource {
+  readonly uses: readonly Resource[];
+  readonly channelBus = this;
   readonly #sql: Bun.SQL;
   readonly #name: string;
   readonly #sender = crypto.randomUUID();
@@ -58,6 +60,7 @@ export class PostgresBus implements Bus, Resource {
 
   constructor(database: Database, options: PostgresBusOptions = {}) {
     if (database.adapter !== "postgres") throw new TypeError("a PostgresBus needs PostgreSQL");
+    this.uses = [database];
     this.#sql = database.connection;
     this.#name = options.name ?? "moradon";
   }

@@ -21,7 +21,7 @@ interface Said {
 }
 
 const bus = TEST_BUS ? new PostgresBus(new Database(TEST_BUS)) : undefined;
-const rooms = new Channel<Said>("rooms", bus ? { bus } : {});
+const rooms = new Channel<Said>("rooms");
 const store = new SqlSessions(new Database(TEST_DATABASE || "sqlite://:memory:"), {
   cacheSeconds: Number(TEST_CACHE_SECONDS),
 });
@@ -40,6 +40,7 @@ const withSession = new App()
 
 export default new App()
   .page("/page", page)
+  .with(bus)
   .onStop(async () => {
     if (TEST_STOP_FILE) await Bun.write(`${TEST_STOP_FILE}.${process.pid}`, "stopped");
   })

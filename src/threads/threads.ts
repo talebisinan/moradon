@@ -1,3 +1,4 @@
+import { signalFor } from "../current.ts";
 import { HttpError } from "../errors.ts";
 import type { Resource } from "../resource.ts";
 import type { Outcome, Task } from "./protocol.ts";
@@ -10,8 +11,11 @@ export interface ThreadsOptions {
 }
 
 export interface RunOptions {
-  /** Gives up when it aborts, and ends the thread if it is at it already. `c.signal` is one. */
-  readonly signal?: AbortSignal;
+  /**
+   * Gives up when it aborts too, and ends the thread if it is at it already. The signal of the request or the job
+   * that calls counts anyway, unless this is `null`.
+   */
+  readonly signal?: AbortSignal | null;
 }
 
 type FunctionsOf<M> = {
@@ -41,7 +45,7 @@ interface Thread {
 /**
  * Runs the functions of a module in other threads, for work that keeps the processor busy for a millisecond or
  * more, such as resizing an image. The process answers other requests in the meantime:
- * `await images.run("resize", [bytes, 200], { signal: c.signal })`.
+ * `await images.run("resize", [bytes, 200])`. A call ends with the request or the job that made it.
  *
  * What only waits, such as for a database or another server, needs none of this. Arguments and results are copied,
  * and the module has its own variables in each thread. Threads start with the first calls.
@@ -70,8 +74,9 @@ export class Threads<M> implements Resource {
   run<K extends keyof FunctionsOf<M> & string>(
     name: K,
     args: FunctionsOf<M>[K]["args"],
-    { signal }: RunOptions = {},
+    options: RunOptions = {},
   ): Promise<FunctionsOf<M>[K]["result"]> {
+    const signal = signalFor(options.signal);
     return new Promise<any>((resolve, reject) => {
       if (this.#isStopped) throw new Error("the threads are stopped");
       signal?.throwIfAborted();

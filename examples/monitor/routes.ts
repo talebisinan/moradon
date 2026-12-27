@@ -16,7 +16,9 @@ export const monitorRoutes = (monitor: Monitor, news: Channel<Check>) =>
       }));
       return c.json(await Promise.all(sites));
     })
-    .get("/checks", { query: Site, docs: { summary: "List the last checks of a site" } }, async (c) =>
-      c.json(await monitor.history(c.req.valid("query").url)),
+    .get(
+      "/checks",
+      { query: Site, docs: { summary: "List the last checks of a site" } },
+      async (c, { query }) => c.json(await monitor.history(query.url)),
     )
     .get("/live", { docs: { summary: "Get each check as it happens" } }, (c) => c.events(news.listen(ALL)));

@@ -1,4 +1,5 @@
-import { logRequest, withLogDetails } from "../log.ts";
+import { withDetails } from "../current.ts";
+import { logRequest } from "../log.ts";
 import { type MaybePromise, then } from "../maybe-promise.ts";
 import { pathOf } from "../request.ts";
 
@@ -17,13 +18,13 @@ export function logged(answer: Answer): Answer {
     const givenId = request.headers.get(ID_HEADER);
     const requestId = givenId && ID.test(givenId) ? givenId : crypto.randomUUID();
     const { method } = request;
-    return withLogDetails({ requestId }, () =>
+    const send = () =>
       then(answer(request, server), (response) => {
         response?.headers.set(ID_HEADER, requestId);
         const ms = Math.round((performance.now() - start) * 10) / 10;
         logRequest(`${method} ${pathOf(request)}`, requestId, response?.status ?? 101, ms);
         return response;
-      }),
-    );
+      });
+    return withDetails({ requestId }, send, true);
   };
 }
