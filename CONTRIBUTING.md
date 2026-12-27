@@ -12,6 +12,7 @@ bun run bench   # takes about two minutes
 bun bench/compare.ts OLD_FOLDER NEW_FOLDER   # how much faster or slower a change is
 bun bench/scaling.ts
 bun bench/build.ts   # needs Bun 1.5
+bun run site         # makes the website in site/dist, needs Bun 1.5
 bun src/cli/main.ts dev examples/chat/main.ts   # and the others in examples/
 ```
 

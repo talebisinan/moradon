@@ -22,5 +22,5 @@
       "moradon/testing": ["./src/testing/index.ts"]
     }
   },
-  "include": ["src", "test", "bench", "examples", "templates/server"]
+  "include": ["src", "test", "bench", "examples", "site", "templates/server"]
 }

@@ -1,9 +1,9 @@
 {
-  "files": { "includes": ["**", "!test/fixtures/public", "!test/fixtures/page/index.html"] },
+  "files": { "includes": ["**", "!test/fixtures/public", "!test/fixtures/page/index.html", "!site/dist"] },
   "formatter": { "indentStyle": "space", "lineWidth": 110 },
   "linter": {
     "rules": {
-      "style": { "noNonNullAssertion": "off" },
+      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" },
       "complexity": { "noBannedTypes": "off" },
       "suspicious": { "noExplicitAny": "off" }
     }

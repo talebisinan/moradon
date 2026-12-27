@@ -1,13 +1,18 @@
 # Examples
 
-Read them in this order. Each adds something to the one before.
+Complete apps to read and run, from the smallest to the largest.
 
-| Example          | What it shows                                                                 | Start reading at                      |
-| ---------------- | ----------------------------------------------------------------------------- | ------------------------------------- |
-| [`hello`](hello) | Two routes in one file                                                        | [`app.ts`](hello/app.ts)              |
-| [`notes`](notes) | Logic kept apart from the routes, served over HTTP and shared memory          | [`notes.ts`](notes/notes.ts)          |
-| [`shop`](shop)   | A folder for each feature, with a database, transactions and background email | [`create-app.ts`](shop/create-app.ts) |
-| [`chat`](chat)   | Login, a WebSocket and a React page                                           | [`create-app.ts`](chat/create-app.ts) |
+| Example                   | What it shows                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| [Hello](hello)            | Two routes in one file                                                               |
+| [Notes](notes)            | Logic kept apart from the routes, served over HTTP and shared memory                 |
+| [Shop](shop)              | A folder for each feature, with a database, transactions and email in the background |
+| [Link shortener](links)   | A rate limit for some routes, redirects, and a clean-up every night                  |
+| [Room bookings](bookings) | Accounts, what each user may do, and no double bookings                              |
+| [Uptime monitor](monitor) | Checks on a schedule, live updates in the browser, and signed webhooks               |
+| [Chat](chat)              | Login, a WebSocket and a React page                                                  |
+
+Each has a page that explains how it works, and a test.
 
 Run them from the root of the repository, after `bun install`:
 

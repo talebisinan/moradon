@@ -47,18 +47,18 @@ const response = await api.post("/users", { json: { name: "Ada" } });
 
 ## Features
 
-| Feature | Details |
-| --- | --- |
-| [Routing](docs/routes.md) | Path parameters, middleware, and validation with Zod, Valibot or ArkType |
-| [Typed client](docs/client.md) | Knows every route, input and response of your app |
-| [SQL](docs/database.md) | Plain SQL queries for SQLite and PostgreSQL, with transactions and migrations. There is no ORM |
-| [User accounts](docs/accounts.md) | Sign-up, login, password reset and sessions |
-| [Background jobs](docs/jobs.md) | Retries and cron schedules, stored in your SQL database |
-| [Live updates](docs/live-updates.md) | WebSockets and server-sent events |
-| [Email](docs/accounts.md#email) | Sending over SMTP |
-| [API documentation](docs/routes.md#api-documentation) | An OpenAPI document and a page to try your routes |
-| [Security](docs/protection.md) | CSRF protection and request timeouts by default, and rate limiting |
-| [Clustering](docs/processes.md) | One worker process per CPU core, with [messaging between workers](docs/processes.md#how-workers-share-state) built in |
+| Feature                                               | Details                                                                                                               |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [Routing](docs/routes.md)                             | Path parameters, middleware, and validation with Zod, Valibot or ArkType                                              |
+| [Typed client](docs/client.md)                        | Knows every route, input and response of your app                                                                     |
+| [SQL](docs/database.md)                               | Plain SQL queries for SQLite and PostgreSQL, with transactions and migrations. There is no ORM                        |
+| [User accounts](docs/accounts.md)                     | Sign-up, login, password reset and sessions                                                                           |
+| [Background jobs](docs/jobs.md)                       | Retries and cron schedules, stored in your SQL database                                                               |
+| [Live updates](docs/live-updates.md)                  | WebSockets and server-sent events                                                                                     |
+| [Email](docs/accounts.md#email)                       | Sending over SMTP                                                                                                     |
+| [API documentation](docs/routes.md#api-documentation) | An OpenAPI document and a page to try your routes                                                                     |
+| [Security](docs/protection.md)                        | CSRF protection and request timeouts by default, and rate limiting                                                    |
+| [Clustering](docs/processes.md)                       | One worker process per CPU core, with [messaging between workers](docs/processes.md#how-workers-share-state) built in |
 
 ## Create a project
 
@@ -85,17 +85,17 @@ Two features need another package: email needs `nodemailer`, and shared memory n
 
 - [Getting started](docs/getting-started.md): build and test a first app
 - [Structuring an app](docs/structure.md): split up an app that has outgrown one file
-- [Examples](examples): four complete apps, from a single file to a chat with React
-- [All documentation](docs/README.md)
+- [Examples](examples): seven complete apps, from a single file to an uptime monitor with live updates
+- [All documentation](docs/README.md), also [as a website](https://talebisinan.github.io/moradon/)
 
 ## Shared memory
 
 Apps are served over HTTP. If two of your services run on the same Linux machine, they can also call each other through [shared memory](docs/shared-memory.md), which skips the network:
 
-| Time for a small `GET` request | HTTP | Shared memory |
-| --- | --- | --- |
-| Calls directly after each other | 30 µs | 1.7 µs |
-| Calls with a pause in between | 49 µs | 12 µs |
+| Time for a small `GET` request  | HTTP  | Shared memory |
+| ------------------------------- | ----- | ------------- |
+| Calls directly after each other | 30 µs | 1.7 µs        |
+| Calls with a pause in between   | 49 µs | 12 µs         |
 
 With one request at a time and no pauses, that is 15 to 18 times faster, depending on the request.
 

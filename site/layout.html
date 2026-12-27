@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{{title}}</title>
+    <meta name="description" content="{{description}}" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23b3261e'/%3E%3Cpath d='M3.5 12V4.5L8 9l4.5-4.5V12' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="script.js" defer></script>
+  </head>
+  <body class="{{kind}}">
+    <a class="skip" href="#content">Skip to the content</a>
+    <header>
+      <a class="brand" href="index.html">Moradon</a>
+      <button type="button" class="menu" aria-expanded="false" aria-controls="navigation">Menu</button>
+      <search class="search">
+        <input id="search" type="search" placeholder="Search" aria-label="Search the documentation" autocomplete="off" />
+        <ul id="results" hidden></ul>
+      </search>
+      <a class="github" href="{{repository}}">GitHub</a>
+    </header>
+    <div class="columns">
+      <nav id="navigation" aria-label="Documentation">{{navigation}}</nav>
+      <main id="content">
+        {{body}}
+        <footer>{{next}}<a href="{{source}}">View this page on GitHub</a></footer>
+      </main>
+    </div>
+  </body>
+</html>

@@ -17,9 +17,10 @@
   },
   "scripts": {
     "check": "tsc --noEmit",
-    "lint": "biome check src test bench examples templates",
+    "lint": "biome check src test bench examples site templates",
     "test": "bun test",
-    "bench": "bun bench/bench.ts"
+    "bench": "bun bench/bench.ts",
+    "site": "bun site/build.ts"
   },
   "peerDependencies": {
     "shm-transport": "*",
