@@ -2,7 +2,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import type { BunPlugin } from "bun";
-import { ASSETS_PATH, type BuiltPages, INDEX, writeWhole } from "./built-pages.ts";
+import { ASSETS_PATH, type BuiltPages, INDEX, writeCompressed, writeWhole } from "./built-pages.ts";
 
 /** What a page depends on besides the files that it loads. */
 const SETTINGS = ["bunfig.toml", "tsconfig.json"];
@@ -57,7 +57,13 @@ async function buildPage(file: string, folder: string, plugins: BunPlugin[]) {
   });
   const isPage = (path: string) => path.endsWith(".html");
   const assets = outputs.filter(({ path }) => !isPage(path));
-  await Promise.all(assets.map((asset) => writeWhole(join(folder, asset.path), asset)));
+  await Promise.all(
+    assets.map(async (asset) => {
+      const path = join(folder, asset.path);
+      await writeCompressed(path, asset);
+      await writeWhole(path, asset);
+    }),
+  );
   const html = await outputs.find(({ path }) => isPage(path))!.text();
   return { html, inputs: Object.keys(metafile!.inputs) };
 }

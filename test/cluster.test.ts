@@ -291,6 +291,29 @@ describe("in all processes", () => {
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(50);
   });
 
+  test("a session that ends does so everywhere, also where it was remembered", async () => {
+    process.env.TEST_CACHE_SECONDS = "600";
+    try {
+      await start();
+    } finally {
+      delete process.env.TEST_CACHE_SECONDS;
+    }
+    const cookie = (await post("/session/start")).headers.get("set-cookie")!.split(";")[0]!;
+    const headers = { cookie };
+    /** Asks until each process has answered. */
+    const ask = async () => {
+      const answers = new Map<number, unknown>();
+      while (answers.size < 3) {
+        const { pid, data } = (await (await send("/session", { headers })).json()) as any;
+        answers.set(pid, data);
+      }
+      return [...answers.values()];
+    };
+    expect(await ask()).toEqual([{ visits: 0 }, { visits: 0 }, { visits: 0 }]);
+    await send("/session/end", { method: "POST", headers });
+    await until(async () => (await ask()).every((data) => data === null), 1000);
+  });
+
   test("a session is known, also when many start at once", async () => {
     await start();
     const cookies = await Promise.all(

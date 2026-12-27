@@ -167,17 +167,25 @@ export class JobStore {
       WHERE moradon_schedules.schedule <> excluded.schedule`;
   }
 
-  /** Adds the job of a schedule if it is time. Of all processes that try, one does it. */
-  async addScheduled(name: string, nextAfter: (now: number) => number): Promise<boolean> {
+  /** Adds the jobs of those schedules for which it is time. */
+  async addScheduled(
+    names: readonly string[],
+    nextAfter: (name: string, now: number) => number,
+  ): Promise<void> {
+    if (names.length === 0) return;
     const now = Date.now();
-    const [row] = await this
-      .#sql`SELECT next_at FROM moradon_schedules WHERE name = ${name} AND next_at <= ${now}`;
-    if (!row) return false;
-    return this.#database.transaction(async () => {
+    const rows = await this.#sql<{ name: string; next_at: unknown }>`
+      SELECT name, next_at FROM moradon_schedules WHERE next_at <= ${now} AND name IN ${this.#sql([...names])}`;
+    for (const { name, next_at } of rows) await this.#addOnce(name, next_at, now, nextAfter(name, now));
+  }
+
+  /** Of all processes that try, one adds the job. */
+  async #addOnce(name: string, dueAt: unknown, now: number, nextAt: number): Promise<void> {
+    await this.#database.transaction(async () => {
       const { count } = await this.#sql`
-        UPDATE moradon_schedules SET next_at = ${nextAfter(now)} WHERE name = ${name} AND next_at = ${row.next_at}`;
+        UPDATE moradon_schedules SET next_at = ${nextAt} WHERE name = ${name} AND next_at = ${dueAt}`;
       // If the last one still waits or runs, this one is left out.
-      return count > 0 && this.add({ name, input: undefined, runAt: now, key: "schedule" });
+      if (count > 0) await this.add({ name, input: undefined, runAt: now, key: "schedule" });
     });
   }
 }

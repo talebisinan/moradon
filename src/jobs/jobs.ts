@@ -1,3 +1,5 @@
+import type { Bus } from "../bus.ts";
+import { Channel } from "../channel.ts";
 import { CleanUpSchedule } from "../clean-up-schedule.ts";
 import type { Database } from "../database/database.ts";
 import { log, withLogDetails } from "../log.ts";
@@ -11,6 +13,9 @@ const SECOND_MS = 1_000;
 
 /** How often to look for jobs of other processes, and for those whose time has come. */
 const POLL_MS = SECOND_MS;
+
+/** How often to tell other processes of new jobs at most. Those that hear of it look until there are none left. */
+const TELL_MS = 20;
 
 /** After how long without a sign of life a process counts as dead, and another does its jobs. */
 const CLAIM_MS = 30 * SECOND_MS;
@@ -35,6 +40,11 @@ export interface JobsOptions {
   readonly database: Database;
   /** How many jobs each process does at once, 10 by default. With 0 it only adds jobs, for others to do. */
   readonly concurrency?: number;
+  /**
+   * Tells programs that weren't started by the same `serve` of new jobs when this one is busy, such as those on
+   * other machines. Without it they look once a second.
+   */
+  readonly bus?: Bus;
 }
 
 export interface JobOptions {
@@ -111,9 +121,16 @@ export class Jobs implements Resource {
   #wake = () => {};
   #isAwake = false;
   #extendAt = 0;
+  /** When to look at the schedules again. */
+  #schedulesAt = 0;
+  /** Says that there are jobs which their own process has no time for. */
+  readonly #news: Channel<null>;
+  #tellAt = 0;
+  #unsubscribe = () => {};
   readonly #cleanUps = new CleanUpSchedule(CLEAN_UP_MS);
 
-  constructor({ database, concurrency = DEFAULT_CONCURRENCY }: JobsOptions) {
+  constructor({ database, concurrency = DEFAULT_CONCURRENCY, bus }: JobsOptions) {
+    this.#news = new Channel("moradon/jobs", bus ? { bus } : {});
     this.#database = database;
     this.#store = new JobStore(database);
     this.#concurrency = concurrency;
@@ -179,12 +196,17 @@ export class Jobs implements Resource {
   async start(): Promise<void> {
     if (this.#concurrency === 0 || this.#definitions.size === 0) return;
     await this.#prepare();
-    this.#loop ??= this.#run();
+    if (this.#loop) return;
+    this.#unsubscribe = this.#news.subscribe("added", () => {
+      if (this.#free > 0) this.#wakeUp();
+    });
+    this.#loop = this.#run();
   }
 
   /** Lets jobs that are under way finish for a few seconds. Others start those over that don't. */
   async stop(): Promise<void> {
     this.#isStopping = true;
+    this.#unsubscribe();
     this.#wakeUp();
     const all = () => Promise.all([...this.#running.values()].map(({ done }) => done));
     if (this.#running.size > 0) await Promise.race([all(), Bun.sleep(STOP_MS)]);
@@ -197,11 +219,31 @@ export class Jobs implements Resource {
   async #add(name: string, input: unknown, { delaySeconds = 0, key }: AddOptions = {}): Promise<boolean> {
     const runAt = Date.now() + delaySeconds * SECOND_MS;
     const wasAdded = await this.#store.add({ name, input, runAt, key });
-    if (wasAdded && delaySeconds <= 0) this.#database.afterCommit(() => this.#wakeUp());
+    if (wasAdded && delaySeconds <= 0) this.#database.afterCommit(() => this.#announce());
     return wasAdded;
   }
 
+  /** Has this process look for a new job, or others if it has no time. */
+  #announce(): void {
+    if (this.#loop && this.#free > 0) {
+      this.#wakeUp();
+      return;
+    }
+    const now = performance.now();
+    if (now < this.#tellAt) return;
+    this.#tellAt = now + TELL_MS;
+    this.#news.publish("added", null);
+  }
+
+  /** How many more jobs may start. */
+  get #free(): number {
+    // With a `concurrency` of 0 nothing starts by itself, but `runDue` still does the jobs, as many at once as
+    // by default.
+    return (this.#concurrency || DEFAULT_CONCURRENCY) - this.#running.size;
+  }
+
   async #prepare(): Promise<void> {
+    this.#schedulesAt = 0;
     for (const [name, schedule] of this.#schedules) {
       await this.#store.setSchedule(name, JSON.stringify(schedule), nextTime(schedule, Date.now()));
     }
@@ -228,13 +270,14 @@ export class Jobs implements Resource {
     if (this.#cleanUps.takeIfDue(now)) {
       await this.#store.deleteFailedBefore(now - KEEP_FAILED_MS);
     }
-    for (const [name, schedule] of this.#schedules) {
-      await this.#store.addScheduled(name, (now) => nextTime(schedule, now));
+    // This also runs after each job, which is more often than schedules need.
+    if (now >= this.#schedulesAt) {
+      await this.#store.addScheduled([...this.#schedules.keys()], (name, now) =>
+        nextTime(this.#schedules.get(name)!, now),
+      );
+      this.#schedulesAt = now + POLL_MS;
     }
-    // With a `concurrency` of 0 nothing starts by itself, but `runDue` still does the jobs, as many at once as
-    // by default.
-    const atOnce = this.#concurrency || DEFAULT_CONCURRENCY;
-    const free = atOnce - this.#running.size;
+    const free = this.#free;
     if (free <= 0) return;
     const claim = crypto.randomUUID();
     const names = [...this.#definitions.keys()];
@@ -332,7 +375,8 @@ export class Jobs implements Resource {
   async #pause(): Promise<void> {
     if (!this.#isAwake) {
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, POLL_MS);
+        const untilSchedules = this.#schedules.size > 0 ? this.#schedulesAt - Date.now() : POLL_MS;
+        const timer = setTimeout(resolve, Math.min(POLL_MS, Math.max(1, untilSchedules)));
         this.#wake = () => {
           clearTimeout(timer);
           resolve();

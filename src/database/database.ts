@@ -8,6 +8,7 @@ import type { Resource } from "../resource.ts";
 import { type Migration, migrate, readMigrations } from "./migrations.ts";
 import { createSql, type Sql } from "./query.ts";
 import { PostgresScope, type Scope, SqliteScope } from "./scope.ts";
+import { SqliteConnection } from "./sqlite.ts";
 
 export interface DatabaseOptions {
   /**
@@ -55,7 +56,10 @@ export class Database implements Resource {
    * and in all that it calls, statements are a part of that transaction.
    */
   readonly sql: Sql;
-  readonly #connection: SQL;
+  readonly #url: string;
+  readonly #sqlite: SqliteConnection | undefined;
+  /** For SQLite, there is one only once someone asks for it. */
+  #connection: SQL | undefined;
   readonly #root: PostgresScope | SqliteScope;
   readonly #current = new AsyncLocalStorage<Transaction>();
   readonly #options: DatabaseOptions;
@@ -74,11 +78,19 @@ export class Database implements Resource {
     const [, isSqlite, file = ""] = match;
     this.isShared = !isSqlite || !IN_MEMORY.test(file);
     if (isSqlite && this.isShared) mkdirSync(dirname(file), { recursive: true });
-    const connection = new SQL(url, isSqlite ? {} : { max: maxConnections });
-    this.#connection = connection;
+    this.#url = url;
     this.#options = options;
-    this.#root = isSqlite ? new SqliteScope(connection) : new PostgresScope(connection);
-    this.sql = createSql(connection, async (build) => {
+    let tag: Bun.SQL;
+    if (isSqlite) {
+      this.#sqlite = new SqliteConnection(this.isShared ? file : ":memory:", /[?&]mode=ro\b/.test(url));
+      this.#root = new SqliteScope(this.#sqlite);
+      tag = this.#sqlite.sql;
+    } else {
+      this.#connection = new SQL(url, { max: maxConnections });
+      this.#root = new PostgresScope(this.#connection);
+      tag = this.#connection;
+    }
+    this.sql = createSql(tag, async (build) => {
       if (!this.#isOpen && !this.isInTransaction) await this.start();
       return this.#scope.run(build);
     });
@@ -93,8 +105,16 @@ export class Database implements Resource {
     return this.#current.getStore() !== undefined;
   }
 
-  /** Bun's own connection, for what `sql` doesn't have. With SQLite, don't write by it. */
+  /**
+   * Bun's own connection, for what `sql` doesn't have. With SQLite it is another one to the same file, so don't
+   * write by it. A database in memory has none.
+   */
   get connection(): SQL {
+    if (!this.isShared) throw new Error("a database in memory has no other connection, so use `sql`");
+    if (!this.#connection) {
+      if (this.#isClosed) throw new Error("the database is closed");
+      this.#connection = new SQL(this.#url);
+    }
     return this.#connection;
   }
 
@@ -164,7 +184,8 @@ export class Database implements Resource {
     await this.#opening?.catch(() => {});
     this.#isOpen = false;
     while (this.#underWay.size > 0) await Promise.allSettled(this.#underWay);
-    await this.#connection.end();
+    this.#sqlite?.close();
+    await this.#connection?.end();
   }
 
   [Symbol.asyncDispose](): Promise<void> {
@@ -194,7 +215,7 @@ export class Database implements Resource {
     const root = this.#root;
     // The database isn't open yet, so this can't go by `this.sql`.
     const current = new AsyncLocalStorage<Scope>();
-    const sql = createSql(this.#connection, (build) => current.getStore()!.run(build));
+    const sql = createSql(this.#sqlite?.sql ?? this.#connection!, (build) => current.getStore()!.run(build));
     await migrate(sql, migrations, (task) => {
       if (root instanceof PostgresScope) {
         return root.transaction((scope) =>

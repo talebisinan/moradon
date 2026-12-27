@@ -62,10 +62,12 @@ export async function buildExecutable({ file, assets }: BuildOptions): Promise<s
   const packed = [];
   for (const path of [MIGRATIONS, PAGES_FOLDER]) if (await exists(path)) packed.push(path);
   const optional = await optionalParts();
+  const served = await modulesOf(file);
+  const modules = [...new Set([...served, ...(await threadModules([file, ...served]))])];
   try {
     await Bun.write(entry, entryFor(file));
     const { success, logs } = await Bun.build({
-      entrypoints: [entry, ...(await modulesOf(file)), ...optional.modules].map(asEntry),
+      entrypoints: [entry, ...modules, ...optional.modules].map(asEntry),
       root: ".",
       target: "bun",
       plugins: [leaveOut, namePages()],
@@ -115,6 +117,28 @@ async function modulesOf(file: string): Promise<string[]> {
   const urls = /new URL\(\s*(["'`])(\.{1,2}\/[^"'`]+\.[cm]?[jt]sx?)\1\s*,\s*import\.meta\.url\s*,?\s*\)/g;
   const names = [...(await Bun.file(file).text()).matchAll(urls)].map(([, , name]) => name!);
   return [...new Set(names)].map((name) => join(dirname(file), name));
+}
+
+/** Finds the modules that the app names for `Threads`, and the program of a thread, which goes with them. */
+async function threadModules(entrypoints: readonly string[]): Promise<string[]> {
+  const { success, metafile } = await Bun.build({
+    entrypoints: entrypoints.map(asEntry),
+    root: ".",
+    target: "bun",
+    packages: "external",
+    metafile: true,
+    throw: false,
+    plugins: [namePages()],
+  });
+  // The build after this says what is wrong.
+  if (!success) return [];
+  const own = Object.keys(metafile!.inputs).filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+  const found: string[] = [];
+  for (const path of own) {
+    if (!(await exists(path)) || !/\bThreads\b/.test(await Bun.file(path).text())) continue;
+    for (const module of await modulesOf(path)) if (await exists(module)) found.push(module);
+  }
+  return found.length > 0 ? [...found, join(framework(), "threads/program.ts")] : [];
 }
 
 /** Finds what the project has of the optional packages. */

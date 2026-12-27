@@ -1,3 +1,4 @@
+import type { Bus } from "../bus.ts";
 import type { Context } from "../context.ts";
 import type { Database } from "../database/database.ts";
 import { HttpError } from "../errors.ts";
@@ -39,6 +40,14 @@ export interface AccountsOptions {
   readonly onSignUp?: (user: User) => MaybePromise<void>;
   /** Where to count attempts. By default that is the database if it is PostgreSQL, and otherwise all processes of one `serve` count together. */
   readonly rateLimits?: RateLimitStore;
+  /**
+   * For how many seconds each process may remember who a cookie belongs to instead of asking the database again, 0 by
+   * default. The other processes hear of a logout or a new password a moment later, so a request right after may
+   * still get through. If that message is lost, it takes this long.
+   */
+  readonly cacheSeconds?: number;
+  /** Tells processes on other machines of logouts. Without it, they only notice after `cacheSeconds`. */
+  readonly bus?: Bus;
 }
 
 type AnyContext = Context<any, any, any>;
@@ -82,6 +91,8 @@ export class Accounts implements Resource {
       minPasswordLength: options.minPasswordLength ?? 15,
       checkPassword: options.checkPassword ?? (() => undefined),
       onSignUp: options.onSignUp ?? (() => {}),
+      cacheSeconds: options.cacheSeconds ?? 0,
+      bus: options.bus,
       linkTo: (kind, secret) => `${origin}${paths[kind]}#${secret}`,
     });
     this.#live = new LiveConnections((ids) => this.#service.store.liveSessions(ids, Date.now()));

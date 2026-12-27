@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, type Mock, spyOn, te
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Accounts, App, Database, GiveUpError, Jobs, type Mail } from "../src/index.ts";
+import { Accounts, App, type Bus, Database, GiveUpError, Jobs, type Mail } from "../src/index.ts";
 import { nextTime } from "../src/jobs/schedule.ts";
 import { MemoryRateLimits } from "../src/rate-limit-store.ts";
 
@@ -313,6 +313,34 @@ describe.each(Object.keys(URLS))("jobs in %s", (kind) => {
       await until(async () => (await rows()).every(({ name }) => name !== "hold"));
     }, 20_000);
   });
+});
+
+test("a process that has no time for a job tells the others", async () => {
+  await using database = new Database("sqlite://:memory:");
+  // Two buses that carry messages to each other, as those of two processes would.
+  const receivers: ((topic: string, json: string) => void)[] = [];
+  const busOf = (own: number, other: number): Bus => ({
+    publish: (_, topic, json) => receivers[other]?.(topic, json),
+    subscribe: async (_, { receive }) => {
+      receivers[own] = receive;
+    },
+  });
+  const adds = new Jobs({ database, concurrency: 0, bus: busOf(0, 1) });
+  const does = new Jobs({ database, bus: busOf(1, 0) });
+  const seen: number[] = [];
+  const job = adds.define("job", (_: number) => {});
+  does.define("job", (n: number) => void seen.push(n));
+  await adds.start();
+  await does.start();
+  const start = performance.now();
+  for (let n = 1; n <= 8; n++) {
+    await Bun.sleep(30);
+    await job.add(n);
+    await until(() => seen.length === n);
+  }
+  // Looking once a second would take several of them.
+  expect(performance.now() - start).toBeLessThan(1500);
+  await does.stop();
 });
 
 test("listeners hear of a transaction only once it is kept", async () => {

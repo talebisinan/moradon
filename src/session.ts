@@ -1,3 +1,5 @@
+import type { Bus } from "./bus.ts";
+import { Channel } from "./channel.ts";
 import { CleanUpSchedule } from "./clean-up-schedule.ts";
 import { clusterLink } from "./cluster/link.ts";
 import { serializeCookie } from "./cookie.ts";
@@ -5,6 +7,7 @@ import type { Database } from "./database/database.ts";
 import type { MaybePromise } from "./maybe-promise.ts";
 import type { Middleware } from "./middleware.ts";
 import { createSecret, hashSecret, isSecret } from "./session-id.ts";
+import { ShortCache } from "./short-cache.ts";
 import { SqlTable } from "./sql-table.ts";
 
 export interface StoredSession {
@@ -160,12 +163,36 @@ export class MemorySessions implements SessionStore {
   }
 }
 
+export interface SqlSessionsOptions {
+  /**
+   * For how many seconds each process may remember a session instead of asking the database again, 0 by default. A
+   * change reaches the other processes a moment later, so a request right after a logout may still get through. If
+   * that message is lost, it takes this long.
+   */
+  readonly cacheSeconds?: number;
+  /** Tells processes on other machines of changes. Without it, they only notice after `cacheSeconds`. */
+  readonly bus?: Bus;
+}
+
 /** Keeps sessions in SQLite or PostgreSQL, in a table `moradon_sessions` that it makes itself. */
 export class SqlSessions implements SessionStore {
   readonly isShared: boolean;
   readonly #table: SqlTable;
+  readonly #database: Database;
+  /** The rows as they are, so that no request gets an object that another one changes. */
+  readonly #cache: ShortCache<{ readonly data: string; readonly expiresAt: number }>;
+  /** Says which session has changed. */
+  readonly #changes: Channel<string> | undefined;
 
-  constructor(database: Database) {
+  constructor(database: Database, { cacheSeconds = 0, bus }: SqlSessionsOptions = {}) {
+    this.#database = database;
+    this.#cache = new ShortCache(cacheSeconds);
+    if (this.#cache.isOn) {
+      this.#changes = new Channel("moradon/sessions", bus ? { bus } : {});
+      this.#changes.subscribe("changed", (key) => this.#cache.delete(key), {
+        onMissed: () => this.#cache.clear(),
+      });
+    }
     this.#table = new SqlTable(
       database,
       "moradon_sessions",
@@ -175,12 +202,26 @@ export class SqlSessions implements SessionStore {
   }
 
   async get(key: string): Promise<StoredSession | undefined> {
+    // What a transaction sees may never count for others.
+    const isCached = this.#cache.isOn && !this.#database.isInTransaction;
+    const row = await (isCached ? this.#cache.get(key, () => this.#find(key)) : this.#find(key));
+    return row && row.expiresAt > Date.now()
+      ? { data: JSON.parse(row.data), expiresAt: row.expiresAt }
+      : undefined;
+  }
+
+  async #find(key: string): Promise<{ data: string; expiresAt: number } | undefined> {
     const [row] = await this.#table.run(
       (sql) => sql`
         SELECT data, expires_at FROM moradon_sessions WHERE id = ${key} AND expires_at > ${Date.now()}`,
     );
     // PostgreSQL gives a `BIGINT` as text.
-    return row && { data: JSON.parse(row.data), expiresAt: Number(row.expires_at) };
+    return row && { data: row.data, expiresAt: Number(row.expires_at) };
+  }
+
+  /** Has all processes look for a session again. */
+  #forget(key: string): void {
+    if (this.#changes) this.#database.afterCommit(() => this.#changes!.publish("changed", key));
   }
 
   async create(key: string, { data, expiresAt }: StoredSession): Promise<void> {
@@ -195,15 +236,18 @@ export class SqlSessions implements SessionStore {
       (sql) => sql`
         UPDATE moradon_sessions SET data = ${JSON.stringify(data)}, expires_at = ${expiresAt} WHERE id = ${key}`,
     );
+    this.#forget(key);
   }
 
   async renew(key: string, expiresAt: number): Promise<void> {
     await this.#table.run(
       (sql) => sql`UPDATE moradon_sessions SET expires_at = ${expiresAt} WHERE id = ${key}`,
     );
+    this.#forget(key);
   }
 
   async delete(key: string): Promise<void> {
     await this.#table.run((sql) => sql`DELETE FROM moradon_sessions WHERE id = ${key}`);
+    this.#forget(key);
   }
 }

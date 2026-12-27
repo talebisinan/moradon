@@ -242,6 +242,88 @@ describe("SQLite", () => {
   });
 });
 
+describe("statements in SQLite", () => {
+  test("can be written in all the ways that Bun's own have", async () => {
+    await using database = new Database("sqlite://:memory:");
+    const { sql } = database;
+    await sql`CREATE TABLE t (id INTEGER PRIMARY KEY, a, b DEFAULT 'none')`;
+    await sql`INSERT INTO t ${sql([
+      { id: 1, a: "x" },
+      { id: 2, a: null, b: "y" },
+    ])}`;
+    await sql`INSERT INTO t ${sql({ id: 3, a: true, b: undefined })}`;
+    expect([...(await sql`SELECT * FROM t`)]).toEqual([
+      { id: 1, a: "x", b: null },
+      { id: 2, a: null, b: "y" },
+      { id: 3, a: 1, b: "none" },
+    ]);
+    const set = sql({ a: "z", b: undefined });
+    expect(
+      (await sql`UPDATE t SET ${set} WHERE id IN ${sql([{ id: 1 }, { id: 3 }] as object, "id")}`).count,
+    ).toBe(2);
+    expect((await sql`SELECT * FROM t WHERE id IN ${sql([])}`).length).toBe(0);
+    const order = sql.unsafe("id DESC");
+    const rows = await sql`SELECT id FROM t WHERE a = ${"z"} ${sql`AND id > ${0}`} ORDER BY ${order}`;
+    expect(rows.map(({ id }) => id)).toEqual([3, 1]);
+    expect(await sql.unsafe("SELECT ? AS x, ';' AS y; -- a; b", [7])).toMatchObject([{ x: 7, y: ";" }]);
+    for (const value of [new Date(), [1], { a: 1 }]) {
+      await expect(sql`SELECT ${value}`.then()).rejects.toThrow("a value for SQLite has to be");
+    }
+  });
+
+  test("see a table as it is after it has changed", async () => {
+    const url = `sqlite://${newPath("changed.db")}`;
+    await using database = new Database(url);
+    await using other = new Database(url);
+    await database.sql`CREATE TABLE t (a)`;
+    await database.sql`INSERT INTO t VALUES (1)`;
+    const read = async () => [...(await database.sql`SELECT * FROM t`)];
+    expect(await read()).toEqual([{ a: 1 }]);
+    await other.sql`ALTER TABLE t ADD COLUMN b DEFAULT 2`;
+    expect(await read()).toEqual([{ a: 1, b: 2 }]);
+    await other.sql`DROP TABLE t`;
+    await expect(read()).rejects.toThrow("no such table");
+  });
+
+  test("stay ready only up to a limit", async () => {
+    await using database = new Database("sqlite://:memory:");
+    for (let i = 0; i < 1200; i++) {
+      expect(await database.sql.unsafe(`SELECT ${i % 700} AS n`)).toMatchObject([{ n: i % 700 }]);
+    }
+  });
+
+  test("that only read don't wait for a transaction, and don't see it", async () => {
+    await using database = new Database(`sqlite://${newPath("aside.db")}`);
+    const { sql } = database;
+    await sql`CREATE TABLE t (a)`;
+    const count = async () => (await sql`SELECT * FROM t`).length;
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
+    const transaction = database.transaction(async () => {
+      await sql`INSERT INTO t VALUES (1)`;
+      expect(await count()).toBe(1);
+      enter();
+      await held;
+    });
+    await entered;
+    expect(await count()).toBe(0);
+    let hasFailed = false;
+    const wrong = sql`SELECT * FROM nothing`.catch(() => (hasFailed = true));
+    await Bun.sleep(5);
+    expect(hasFailed).toBe(false);
+    release();
+    await Promise.all([transaction, wrong]);
+    expect(await count()).toBe(1);
+  });
+
+  test("don't go by Bun's own connection, which there is for a file", async () => {
+    await using database = new Database(`sqlite://${newPath("own.db")}`);
+    await database.sql`CREATE TABLE t (a)`;
+    expect((await database.connection`SELECT * FROM t`).length).toBe(0);
+    expect(() => new Database("sqlite://:memory:").connection).toThrow("in memory");
+  });
+});
+
 test("an app starts what it needs in order, and stops it in the opposite one", async () => {
   const log: string[] = [];
   const resource = (name: string) => ({

@@ -25,6 +25,12 @@ const clientOf = ({ req }: Context) => (req.ip === undefined ? undefined : netwo
 
 const localLimits = new MemoryRateLimits();
 
+/** The highest of the limits with the same name, which count together. */
+const highestLimits = new Map<string, number>();
+
+/** How many clients to remember that have used up their limit. */
+const MAX_REFUSED = 10_000;
+
 /** Counts for all processes of one `serve` together. */
 export const defaultRateLimits = (): RateLimitStore => clusterLink() ?? localLimits;
 
@@ -38,11 +44,24 @@ export function checkLimit({ count, endsAt }: Hits, limit: number): void {
 /** Refuses clients that send too much. */
 export function rateLimit(options: RateLimitOptions): Middleware {
   const { name, limit, windowSeconds, key = clientOf, store } = options;
+  highestLimits.set(name, Math.max(limit, highestLimits.get(name) ?? 0));
+  /** When the windows end of those who have used them up. Counting on would change nothing until then. */
+  const refused = new Map<string, number>();
   return (c, next) => {
     const client = key(c);
     if (client === undefined) return next();
+    const refusedUntil = refused.get(client);
+    if (refusedUntil !== undefined) {
+      if (refusedUntil > Date.now())
+        checkLimit({ count: Number.POSITIVE_INFINITY, endsAt: refusedUntil }, limit);
+      refused.delete(client);
+    }
     const counter = store ?? defaultRateLimits();
     return then(counter.hit(name, client, windowSeconds * 1000), (hits) => {
+      if (hits.count > limit && hits.count >= highestLimits.get(name)!) {
+        if (refused.size >= MAX_REFUSED) refused.delete(refused.keys().next().value!);
+        refused.set(client, hits.endsAt);
+      }
       checkLimit(hits, limit);
       return next();
     });

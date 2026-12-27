@@ -71,8 +71,11 @@ const toUser = (row: any): User => ({ id: row.id, email: row.email, createdAt: N
 export class AccountStore {
   readonly #sql: Sql;
   readonly #isPostgres: boolean;
+  readonly #changed: (accountId: string) => void;
 
-  constructor(database: Database) {
+  /** `onChanged` hears of accounts whose logins may be others now, once that is kept. */
+  constructor(database: Database, onChanged: (accountId: string) => void = () => {}) {
+    this.#changed = (accountId) => database.afterCommit(() => onChanged(accountId));
     database["~addMigrations"](MIGRATIONS);
     this.#sql = database.sql;
     this.#isPostgres = database.adapter === "postgres";
@@ -122,10 +125,12 @@ export class AccountStore {
 
   async setEmail(id: string, email: string): Promise<void> {
     await this.#sql`UPDATE moradon_accounts SET email = ${email} WHERE id = ${id}`;
+    this.#changed(id);
   }
 
   async delete(id: string): Promise<void> {
     await this.#sql`DELETE FROM moradon_accounts WHERE id = ${id}`;
+    this.#changed(id);
   }
 
   async addSession(
@@ -187,12 +192,14 @@ export class AccountStore {
   async endSession(accountId: string, id: string): Promise<boolean> {
     const { count } = await this.#sql`
       DELETE FROM moradon_account_sessions WHERE account_id = ${accountId} AND id = ${id}`;
+    this.#changed(accountId);
     return count > 0;
   }
 
   async endSessions(accountId: string, exceptId = ""): Promise<void> {
     await this
       .#sql`DELETE FROM moradon_account_sessions WHERE account_id = ${accountId} AND id <> ${exceptId}`;
+    this.#changed(accountId);
   }
 
   async addLink(id: string, { kind, email, accountId }: Permit, expiresAt: number): Promise<void> {

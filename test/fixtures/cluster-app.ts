@@ -4,7 +4,13 @@ import { z } from "zod";
 import { App, Channel, Database, PostgresBus, rateLimit, SqlSessions, session } from "../../src/index.ts";
 import page from "./page/index.html";
 
-const { TEST_DATABASE = "", TEST_BUS, TEST_VERSION_FILE, TEST_STOP_FILE } = process.env;
+const {
+  TEST_DATABASE = "",
+  TEST_CACHE_SECONDS = "0",
+  TEST_BUS,
+  TEST_VERSION_FILE,
+  TEST_STOP_FILE,
+} = process.env;
 
 const version = TEST_VERSION_FILE ? readFileSync(TEST_VERSION_FILE, "utf8") : "1";
 if (version === "broken") throw new Error("this version doesn't start");
@@ -16,12 +22,18 @@ interface Said {
 
 const bus = TEST_BUS ? new PostgresBus(new Database(TEST_BUS)) : undefined;
 const rooms = new Channel<Said>("rooms", bus ? { bus } : {});
-const store = new SqlSessions(new Database(TEST_DATABASE || "sqlite://:memory:"));
+const store = new SqlSessions(new Database(TEST_DATABASE || "sqlite://:memory:"), {
+  cacheSeconds: Number(TEST_CACHE_SECONDS),
+});
 
 const withSession = new App()
   .use(session<{ visits: number }>({ store }))
   .post("/start", (c) => {
     c.get("session").start({ visits: 0 });
+    return c.json(process.pid);
+  })
+  .post("/end", (c) => {
+    c.get("session").end();
     return c.json(process.pid);
   })
   .get("/", (c) => c.json({ pid: process.pid, data: c.get("session").data ?? null }));

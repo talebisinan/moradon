@@ -1,3 +1,5 @@
+import type { SqliteConnection } from "./sqlite.ts";
+
 type Build = (sql: Bun.SQL) => PromiseLike<any>;
 
 /** How long to wait for another process that writes to the same SQLite file. */
@@ -58,15 +60,23 @@ export class PostgresScope extends Scope {
 }
 
 /**
- * A SQLite database, which has one connection. SQLite's own way to wait for other processes would block this
- * whole process, so this tries again instead, and lets everything else go on in the meantime.
+ * A SQLite database, which has one connection for all but reading beside a transaction. SQLite's own way to wait
+ * for other processes would block this whole process, so this tries again instead, and lets everything else go on
+ * in the meantime.
  */
 export class SqliteScope extends Scope {
+  readonly #connection: SqliteConnection;
   readonly #sql: Bun.SQL;
 
-  constructor(sql: Bun.SQL) {
+  constructor(connection: SqliteConnection) {
     super();
-    this.#sql = sql;
+    this.#connection = connection;
+    this.#sql = connection.sql;
+  }
+
+  /** Whoever only reads needn't wait for a transaction, and sees what was there before it. */
+  override async run(build: Build): Promise<any> {
+    return (this.guest && this.#connection.readAside(build)) ?? super.run(build);
   }
 
   transaction<T>(task: (scope: Scope) => Promise<T>): Promise<T> {

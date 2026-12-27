@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { App, cors, serve, timeout } from "../src/index.ts";
+import { App, cors, type Hits, type RateLimitStore, rateLimit, serve, timeout } from "../src/index.ts";
 import { deadlines } from "../src/timeout.ts";
 
 const OTHER = "https://evil.example";
@@ -39,6 +39,53 @@ describe("requests of other sites", () => {
     expect(await post("/open", { origin: OTHER, cookie: "session=1" })).toBe(403);
     expect(await post("/partner", { origin: "https://partner.example", cookie: "session=1" })).toBe(200);
     expect(await post("/partner", { origin: OTHER })).toBe(403);
+  });
+});
+
+describe("a client that has used up its limit", () => {
+  const createStore = () => {
+    const counts = new Map<string, number>();
+    const hit = (name: string, _: string, windowMs: number): Hits => {
+      const count = (counts.get(name) ?? 0) + 1;
+      counts.set(name, count);
+      return { count, endsAt: Date.now() + windowMs };
+    };
+    return { counts, store: { isShared: true, hit } satisfies RateLimitStore };
+  };
+  const statuses = async (app: { request: App["request"] }, path: string, times: number) => {
+    const all: number[] = [];
+    for (let i = 0; i < times; i++) all.push((await app.request(path)).status);
+    return all;
+  };
+
+  test("isn't counted any more until the window ends", async () => {
+    const { counts, store } = createStore();
+    const limit = rateLimit({ name: "refused", limit: 2, windowSeconds: 0.05, key: () => "me", store });
+    const app = new App().use(limit).get("/", (c) => c.text(""));
+    expect(await statuses(app, "/", 6)).toEqual([200, 200, 429, 429, 429, 429]);
+    expect(counts.get("refused")).toBe(3);
+    await Bun.sleep(60);
+    counts.clear();
+    expect(await statuses(app, "/", 1)).toEqual([200]);
+  });
+
+  test("is counted on for a higher limit with the same name", async () => {
+    const { counts, store } = createStore();
+    const limit = (limit: number) =>
+      rateLimit({ name: "two", limit, windowSeconds: 60, key: () => "me", store });
+    const app = new App()
+      .route(
+        "/low",
+        new App().use(limit(1)).get("/", (c) => c.text("")),
+      )
+      .route(
+        "/high",
+        new App().use(limit(4)).get("/", (c) => c.text("")),
+      );
+    expect(await statuses(app, "/low", 8)).toEqual([200, 429, 429, 429, 429, 429, 429, 429]);
+    expect(counts.get("two")).toBe(4);
+    expect(await statuses(app, "/high", 3)).toEqual([429, 429, 429]);
+    expect(counts.get("two")).toBe(5);
   });
 });
 

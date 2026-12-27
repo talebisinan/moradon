@@ -71,26 +71,43 @@ const change = async (file: string, from: string, to: string) => {
 beforeAll(async () => {
   const { code, output } = await run([MORADON, "new", "shop", "--page", "react"], folder);
   if (code !== 0) throw new Error(output);
-  await change("src/create-app.ts", "import { App,", "import { App, files,");
+  await change("src/create-app.ts", "import { App,", "import { App, files, Threads,");
   await change(
     "src/create-app.ts",
     '    .get("/health"',
     `    .get("/pid", (c) => c.text(String(process.pid)))
+    .get("/double", async (c) => c.json(await work.run("double", [21])))
     .get("/version", (c) => c.text("one"))
     .post("/crash", () => process.exit(3))
     .get("/public/*", files("./public"))
     .get("/health"`,
   );
+  const path = join(project, "src/create-app.ts");
+  const threads = `const work = new Threads<typeof import("./work.ts")>(new URL("./work.ts", import.meta.url));`;
+  await Bun.write(path, `${await Bun.file(path).text()}\n${threads}\n`);
+  await Bun.write(join(project, "src/work.ts"), "export const double = (n: number) => n * 2;\n");
   await Bun.write(join(project, "public/hello.txt"), "hello");
 }, 60_000);
 
 /** The page with its script, and its headers. */
-async function expectPage({ get }: Running) {
+async function expectPage({ get, url }: Running) {
   const reply = await get("/");
   expect(reply.headers.get("x-content-type-options")).toBe("nosniff");
   const script = /src="(\/_moradon\/[^"]+\.js)"/.exec(await reply.text())![1]!;
   const statuses = await Promise.all(Array.from({ length: 20 }, async () => (await get(script)).status));
   expect(new Set(statuses)).toEqual(new Set([200]));
+  const [small, whole] = await Promise.all(
+    ["br", "identity"].map((encoding) =>
+      fetch(new URL(script, url), { headers: { "accept-encoding": encoding } }),
+    ),
+  );
+  expect(small!.headers.get("content-encoding")).toBe("br");
+  expect(whole!.headers.get("content-encoding")).toBeNull();
+  for (const { headers } of [small!, whole!]) {
+    expect(headers.get("content-type")).toContain("javascript");
+    expect(headers.get("vary")).toBe("accept-encoding");
+  }
+  expect(await small!.text()).toBe(await whole!.text());
   return script;
 }
 
@@ -147,6 +164,7 @@ test.skipIf(!canCompile)(
       await expectPage(app);
       expect(await (await app.get("/public/hello.txt")).text()).toBe("hello");
       expect((await app.get("/public/none.txt")).status).toBe(404);
+      expect(await (await app.get("/double")).json()).toBe(42);
       expect((await app.get("/api/docs/docs.js")).status).toBe(200);
       expect(await (await app.get("/api/docs")).text()).toContain("docs.js");
       const note = { method: "POST", body: '{"text":"hi"}', headers: { "content-type": "application/json" } };

@@ -36,6 +36,7 @@ export type { Schedule } from "./jobs/schedule.ts";
 export type { Jsonify } from "./json.ts";
 export { type Log, type LogDetails, type LogLevel, log, withLogDetails } from "./log.ts";
 export { createMailer, type Mail, type Mailer, SmtpMailer } from "./mail/mailer.ts";
+export { type CompressOptions, compress } from "./middleware/compress.ts";
 export { type CorsOptions, cors } from "./middleware/cors.ts";
 export { type RateLimitOptions, rateLimit } from "./middleware/rate-limit.ts";
 export { type SecureHeadersOptions, secureHeaders } from "./middleware/secure-headers.ts";
@@ -57,8 +58,10 @@ export {
   type SessionOptions,
   type SessionStore,
   SqlSessions,
+  type SqlSessionsOptions,
   type StoredSession,
   session,
 } from "./session.ts";
 export { InvalidSettingsError, settings } from "./settings.ts";
 export { CloseCode, type Socket, type SocketEvents, type SocketOptions } from "./socket.ts";
+export { type RunOptions, Threads, type ThreadsOptions } from "./threads/threads.ts";

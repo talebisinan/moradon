@@ -92,6 +92,34 @@ class ConsoleLog implements Log {
   }
 }
 
+/** Has `serve` log a request. This is `log.info` for what is known to need no checks, since it runs so often. */
+export function logRequest(message: string, requestId: string, status: number, ms: number): void {
+  if (INFO < minLevel()) return;
+  if (isText()) {
+    log.info(message, { status, ms });
+    return;
+  }
+  // An id only has characters that JSON takes as they are.
+  writeSoon(
+    `{"time":"${now()}","level":"info","message":${JSON.stringify(message)},"requestId":"${requestId}","status":${status},"ms":${ms}}`,
+  );
+}
+
+const INFO = LEVELS.indexOf("info");
+
+let lastMs = 0;
+let lastTime = "";
+
+/** The time as text, which many messages share. */
+function now(): string {
+  const ms = Date.now();
+  if (ms !== lastMs) {
+    lastMs = ms;
+    lastTime = new Date(ms).toISOString();
+  }
+  return lastTime;
+}
+
 /** Writing each line by itself would take longer than answering a short request. */
 const FLUSH_MS = 10;
 const MAX_WAITING = 200;
@@ -126,7 +154,7 @@ function toJson(level: LogLevel, message: string, details: LogDetails): string {
   // Details can't replace what each message has.
   const { time: _, level: __, message: ___, ...rest } = details;
   const plain = toPlain(rest, 0, new Set()) as object;
-  return JSON.stringify({ time: new Date().toISOString(), level, message, ...plain });
+  return JSON.stringify({ time: now(), level, message, ...plain });
 }
 
 function toText(level: LogLevel, message: string, { requestId: _, ...details }: LogDetails): string {

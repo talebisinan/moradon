@@ -22,6 +22,7 @@ let count = 0;
 
 const URLS: Record<string, () => string> = {
   SQLite: () => `sqlite://${join(folder, `${++count}.db`)}`,
+  "SQLite with a cache": () => `sqlite://${join(folder, `${++count}.db`)}`,
   ...(POSTGRES_URL && { PostgreSQL: () => POSTGRES_URL }),
 };
 
@@ -77,6 +78,7 @@ describe.each(Object.keys(URLS))("accounts in %s", (kind) => {
       mailer: { send: async (mail) => void mails.push(mail) },
       origin: "https://notes.example",
       rateLimits: new MemoryRateLimits(),
+      cacheSeconds: kind.endsWith("cache") ? 60 : 0,
       ...options,
     });
     app = new App().with(database).route("/api/account", accounts.routes) as never;
@@ -392,6 +394,8 @@ describe.each(Object.keys(URLS))("accounts in %s", (kind) => {
   });
 
   test("make sessions last while they are used", async () => {
+    // It changes the database by hand, which no cache would hear of.
+    start({ cacheSeconds: 0 });
     await accounts.create(ADA, PASSWORD);
     const ada = await logIn();
     expect((await ada.send("GET", "")).headers.get("set-cookie")).toBeNull();

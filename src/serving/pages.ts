@@ -1,10 +1,18 @@
 import { join, relative } from "node:path";
 import type { HTMLBundle } from "bun";
 import { log } from "../log.ts";
+import { accepts } from "../middleware/compress.ts";
 import { addSecureHeaders } from "../middleware/secure-headers.ts";
 import { packedApp } from "../packed.ts";
 import { pathOf } from "../request.ts";
-import { ASSETS_PATH, type BuiltPages, copyAssets, PAGES_FOLDER, readBuiltPages } from "./built-pages.ts";
+import {
+  ASSETS_PATH,
+  type BuiltPages,
+  COMPRESSED,
+  copyAssets,
+  PAGES_FOLDER,
+  readBuiltPages,
+} from "./built-pages.ts";
 
 type PageRoutes = Record<string, Response | ((request: Request) => Promise<Response>)>;
 
@@ -58,7 +66,18 @@ function serveAsset(folder: string): (request: Request) => Promise<Response> {
     if (!/^[\w-][\w.-]*$/.test(name) || !(await file.exists())) {
       return Response.json({ error: "not found" }, { status: 404 });
     }
-    // The name has a hash of the content.
-    return new Response(file, { headers: { "cache-control": "public, max-age=31536000, immutable" } });
+    const headers: Record<string, string> = {
+      // The name has a hash of the content.
+      "cache-control": "public, max-age=31536000, immutable",
+      "content-type": file.type,
+    };
+    const smaller = Bun.file(join(folder, name + COMPRESSED));
+    if (!(await smaller.exists())) return new Response(file, { headers });
+    headers.vary = "accept-encoding";
+    if (!accepts(request.headers.get("accept-encoding") ?? undefined, "br")) {
+      return new Response(file, { headers });
+    }
+    headers["content-encoding"] = "br";
+    return new Response(smaller, { headers });
   };
 }

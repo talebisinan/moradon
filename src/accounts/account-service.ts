@@ -1,3 +1,5 @@
+import type { Bus } from "../bus.ts";
+import { Channel } from "../channel.ts";
 import { CleanUpSchedule } from "../clean-up-schedule.ts";
 import type { Database } from "../database/database.ts";
 import { isDuplicate } from "../database/database.ts";
@@ -8,6 +10,7 @@ import type { Mailer } from "../mail/mailer.ts";
 import type { MaybePromise } from "../maybe-promise.ts";
 import type { RateLimitStore } from "../rate-limit-store.ts";
 import { createSecret, hashSecret, isSecret } from "../session-id.ts";
+import { ShortCache } from "../short-cache.ts";
 import { AccountStore, type Device, type Login, type Permit, type User } from "./account-store.ts";
 import { Attempts } from "./attempts.ts";
 import { nameDevice } from "./device-name.ts";
@@ -47,6 +50,8 @@ export interface AccountServiceOptions {
   readonly minPasswordLength: number;
   readonly checkPassword: (password: string, email: string) => MaybePromise<string | undefined>;
   readonly onSignUp: (user: User) => MaybePromise<void>;
+  readonly cacheSeconds: number;
+  readonly bus: Bus | undefined;
   /** Makes the address of the page that a link in an email opens. */
   readonly linkTo: (kind: Permit["kind"], secret: string) => string;
 }
@@ -70,10 +75,20 @@ export class AccountService {
   readonly #underWay = new Set<Promise<void>>();
   readonly #messages: Job<Message> | undefined;
   readonly #cleanUps = new CleanUpSchedule(CLEAN_UP_MS);
+  /** Logins by the hash of their secret. */
+  readonly #logins: ShortCache<Login>;
 
   constructor(options: AccountServiceOptions) {
     this.#options = options;
-    this.store = new AccountStore(options.database);
+    this.#logins = new ShortCache(options.cacheSeconds);
+    let changes: Channel<string> | undefined;
+    if (this.#logins.isOn) {
+      changes = new Channel("moradon/accounts", options.bus ? { bus: options.bus } : {});
+      changes.subscribe("changed", (id) => this.#logins.deleteWhere(({ user }) => user.id === id), {
+        onMissed: () => this.#logins.clear(),
+      });
+    }
+    this.store = new AccountStore(options.database, (id) => changes?.publish("changed", id));
     this.#attempts = new Attempts(options.rateLimits);
     this.#messages = options.jobs?.define("moradon/accounts/email", (message: Message) =>
       this.#deliver(message),
@@ -160,11 +175,19 @@ export class AccountService {
   ): Promise<(Login & { wasRenewed: boolean }) | undefined> {
     if (!isSecret(secret)) return undefined;
     const now = Date.now();
-    const login = await this.store.findLogin(hashSecret(secret), now);
-    if (!login) return undefined;
+    const id = hashSecret(secret);
+    const find = () => this.store.findLogin(id, now);
+    // What a transaction sees may never count for others.
+    const isCached = this.#logins.isOn && !this.#options.database.isInTransaction;
+    const login = await (isCached ? this.#logins.get(id, find) : find());
+    if (!login || login.expiresAt <= now) return undefined;
     const wasRenewed = now - login.lastSeenAt >= TOUCH_MS;
-    if (wasRenewed) await this.store.touchSession(login.sessionId, ip ?? null, now, now + SESSION_MS);
-    return { ...login, wasRenewed };
+    if (wasRenewed) {
+      await this.store.touchSession(id, ip ?? null, now, now + SESSION_MS);
+      this.#logins.delete(id);
+    }
+    // A copy, since a handler may change its user.
+    return { ...login, user: { ...login.user }, wasRenewed };
   }
 
   async logOut(secret: string | undefined): Promise<void> {

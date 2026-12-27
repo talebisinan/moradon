@@ -24,7 +24,11 @@ afterAll(async () => {
 const STORES: Record<string, () => SessionStore> = {
   memory: () => new MemorySessions(),
   SQLite: () => new SqlSessions(sqlite),
-  ...(postgres && { PostgreSQL: () => new SqlSessions(postgres) }),
+  "SQLite with a cache": () => new SqlSessions(sqlite, { cacheSeconds: 60 }),
+  ...(postgres && {
+    PostgreSQL: () => new SqlSessions(postgres),
+    "PostgreSQL with a cache": () => new SqlSessions(postgres, { cacheSeconds: 60 }),
+  }),
 };
 
 const createApp = (store: SessionStore, options = {}) =>
@@ -90,6 +94,27 @@ describe.each(Object.keys(STORES))("sessions in %s", (name) => {
       setSystemTime();
     }
   });
+});
+
+test("a cache spares the database, but gives each request data of its own", async () => {
+  await using database = new Database("sqlite://:memory:");
+  const store = new SqlSessions(database, { cacheSeconds: 60 });
+  await store.create("key", { data: { visits: 0 }, expiresAt: Date.now() + 10_000 });
+  const first = (await store.get("key"))!.data as { visits: number };
+  first.visits = 99;
+  await database.sql`UPDATE moradon_sessions SET data = '{"visits":5}'`;
+  expect((await store.get("key"))!.data).toEqual({ visits: 0 });
+  await database.transaction(async () => {
+    expect((await store.get("key"))!.data).toEqual({ visits: 5 });
+  });
+  const undone = database.transaction(async () => {
+    await store.delete("key");
+    throw new Error("no");
+  });
+  await expect(undone).rejects.toThrow("no");
+  expect(await store.get("key")).toBeDefined();
+  await store.delete("key");
+  expect(await store.get("key")).toBeUndefined();
 });
 
 test("a visitor without a session gets no cookie", async () => {
