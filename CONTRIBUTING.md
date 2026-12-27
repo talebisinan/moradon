@@ -9,6 +9,7 @@ bun test
 bun run check   # types, some of which the tests rely on
 bun run lint
 bun run bench   # takes about two minutes
+bun bench/compare.ts OLD_FOLDER NEW_FOLDER   # how much faster or slower a change is
 bun bench/scaling.ts
 bun bench/build.ts   # needs Bun 1.5
 bun src/cli/main.ts dev examples/chat/main.ts   # and the others in examples/

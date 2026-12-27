@@ -64,7 +64,7 @@ app.post("/users", { json: NewUser }, (c) => {
 });
 ```
 
-An invalid input is a 400 that lists what is wrong and where.
+An invalid input is a 400 that lists what is wrong and where. If a route checks `json`, the request also needs the content type `application/json`, or one that ends in `+json`. Any other is a 415.
 
 ## Middleware
 

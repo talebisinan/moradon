@@ -97,7 +97,9 @@ Apps are served over HTTP. If two of your services run on the same Linux machine
 | Calls directly after each other | 30 µs | 1.7 µs |
 | Calls with a pause in between | 49 µs | 12 µs |
 
-With one request at a time and no pauses, that is 15 to 18 times faster, depending on the request. [Speed](docs/speed.md) explains how this was measured.
+With one request at a time and no pauses, that is 15 to 18 times faster, depending on the request.
+
+Moradon's own work is a small part of an HTTP request: routing a small one, checking it and writing the reply takes 1 to 3 µs. [Speed](docs/speed.md) has all measurements and explains how they were made.
 
 ## Contributing
 

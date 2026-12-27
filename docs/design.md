@@ -8,6 +8,7 @@ The main decisions behind Moradon, and where to find each one in the code.
 - **Safe without code.** Requests from other sites, slow handlers and large bodies are dealt with by default. See [Protection](protection.md).
 - **The database is the infrastructure.** Jobs, sessions and, with PostgreSQL, live updates and rate limits across machines need no other service. See [`src/jobs`](../src/jobs), [`src/session.ts`](../src/session.ts), [`src/postgres-bus.ts`](../src/postgres-bus.ts) and [`src/rate-limit-store.ts`](../src/rate-limit-store.ts).
 - **A transaction follows the calls.** Code that `database.transaction` calls is part of it, without passing it around. See [`src/database/scope.ts`](../src/database/scope.ts) and [Database](database.md).
+- **No request reuses the objects of another.** That would save 1 to 9% of a direct call's time. But a handler can keep its context after the reply, and would then see the data of the next user. See [`src/context.ts`](../src/context.ts) and [Speed](speed.md).
 - **A crash is expected.** The main process runs none of the app's code, and replaces workers that crash or hang. See [`src/cluster`](../src/cluster) and [Clustering](processes.md).
 - **Nothing is lost without a word.** A socket that may have missed messages is closed, so that the client connects again. See [Live updates](live-updates.md).
 - **The domain stays out of the routes.** It throws its own errors, and `onError` says what they mean for a client. See [Structuring an app](structure.md).
